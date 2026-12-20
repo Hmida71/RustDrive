@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="site/assets/app.png" alt="RustDrive desktop app — Telegram API keys and QR sign in on the Connect page" width="920">
+  <img src="site/assets/app-connect.png" alt="RustDrive desktop app — Telegram API keys and QR sign in on the Connect page" width="920">
 </p>
 
 ---
