@@ -3,7 +3,7 @@ name = "rustdrive"
 version = "0.2.0"
 edition = "2021"
 description = "RustDrive - use Telegram as a private drive on Windows"
-license = "MIT"
+license = "Apache-2.0"
 
 [profile.release]
 opt-level = "z"
