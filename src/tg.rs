@@ -329,10 +329,77 @@ const UP_PART: usize = 512 * 1024;
 const UP_WORKERS: usize = 6;
 const UP_BIG: u64 = 10 * 1024 * 1024;
 
+const MAX_FLOOD_WAIT_SECS: u64 = 300;
+const MAX_FLOOD_RETRIES: u32 = 8;
+
 fn flood_wait_secs(msg: &str) -> Option<u64> {
-    let start = msg.find("FLOOD_WAIT_")? + "FLOOD_WAIT_".len();
-    let digits: String = msg[start..].chars().take_while(|c| c.is_ascii_digit()).collect();
-    digits.parse().ok()
+    let up = msg.to_uppercase();
+    for tag in ["FLOOD_PREMIUM_WAIT_", "FLOOD_WAIT_", "SLOWMODE_WAIT_"] {
+        if let Some(pos) = up.find(tag) {
+            let start = pos + tag.len();
+            let digits: String = up[start..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(secs) = digits.parse::<u64>() {
+                return Some(secs);
+            }
+        }
+    }
+    None
+}
+
+fn is_transient_send_err(msg: &str) -> bool {
+    let up = msg.to_uppercase();
+    up.contains("TIMEOUT")
+        || up.contains("TIMED OUT")
+        || up.contains("CONNECTION")
+        || up.contains("RESET")
+        || up.contains("BROKEN PIPE")
+        || up.contains("UNEXPECTED EOF")
+        || up.contains("RPC_CALL_FAIL")
+        || up.contains("MSG_WAIT_FAILED")
+        || up.contains("INTERNAL")
+        || up.contains("IO ERROR")
+        || up.contains("IO(")
+        || up.contains("STD::IO")
+}
+
+fn record_shared_cooldown(cd: &std::sync::Mutex<Option<Instant>>, secs: u64) {
+    let until = Instant::now() + Duration::from_secs(secs);
+    let mut guard = cd.lock().unwrap();
+    if guard.map(|t| until > t).unwrap_or(true) {
+        *guard = Some(until);
+    }
+}
+
+async fn sleep_or_flag(stop: &std::sync::atomic::AtomicBool, dur: Duration) {
+    use std::sync::atomic::Ordering;
+    let end = Instant::now() + dur;
+    while Instant::now() < end {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let rem = end.saturating_duration_since(Instant::now());
+        tokio::time::sleep(rem.min(Duration::from_millis(200))).await;
+    }
+}
+
+async fn wait_shared_cooldown(
+    cd: &std::sync::Mutex<Option<Instant>>,
+    stop: &std::sync::atomic::AtomicBool,
+) {
+    use std::sync::atomic::Ordering;
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let until = *cd.lock().unwrap();
+        let now = Instant::now();
+        match until {
+            Some(t) if t > now => {
+                tokio::time::sleep((t - now).min(Duration::from_millis(250))).await;
+            }
+            _ => return,
+        }
+    }
 }
 
 /// Upload an in-memory buffer in parallel 512 KB parts.
@@ -351,6 +418,7 @@ async fn upload_bytes_parallel(
             crypto::apply_ctr(k, iv, 0, &mut buf)?;
         }
         let mut attempt = 0u32;
+        let mut flood_attempts = 0u32;
         loop {
             let res = client
                 .invoke(&tl::functions::upload::SaveFilePart {
@@ -370,12 +438,22 @@ async fn upload_bytes_parallel(
                     tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
                 }
                 Err(e) => {
-                    attempt += 1;
-                    if attempt > 6 {
-                        return Err(format!("Upload failed: {e}"));
+                    if let Some(wait) = flood_wait_secs(&e) {
+                        if wait > MAX_FLOOD_WAIT_SECS {
+                            return Err(format!("Telegram rate limit active ({wait}s). Pausing upload to protect your account."));
+                        }
+                        flood_attempts += 1;
+                        if flood_attempts > MAX_FLOOD_RETRIES {
+                            return Err("Telegram rate limit persisted after repeated waits. Pausing upload to protect your account.".into());
+                        }
+                        tokio::time::sleep(Duration::from_secs(wait.saturating_add(1))).await;
+                    } else {
+                        attempt += 1;
+                        if attempt > 6 {
+                            return Err(format!("Upload failed: {e}"));
+                        }
+                        tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
                     }
-                    let wait = flood_wait_secs(&e).map(|s| s.clamp(1, 60)).unwrap_or(attempt as u64);
-                    tokio::time::sleep(Duration::from_secs(wait)).await;
                 }
             }
         }
@@ -393,6 +471,7 @@ async fn upload_bytes_parallel(
     let data = Arc::new(data);
     let next = Arc::new(AtomicU64::new(0));
     let stop = Arc::new(AtomicBool::new(false));
+    let cooldown: Arc<std::sync::Mutex<Option<Instant>>> = Arc::new(std::sync::Mutex::new(None));
     let err: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
     let mut tasks = Vec::new();
     let workers = UP_WORKERS.min(total_parts.max(1) as usize);
@@ -401,6 +480,7 @@ async fn upload_bytes_parallel(
         let data = data.clone();
         let next = next.clone();
         let stop = stop.clone();
+        let cooldown = cooldown.clone();
         let err = err.clone();
         let enc = enc.clone();
         tasks.push(tokio::spawn(async move {
@@ -423,7 +503,15 @@ async fn upload_bytes_parallel(
                     }
                 }
                 let mut attempt = 0u32;
+                let mut flood_attempts = 0u32;
                 loop {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    wait_shared_cooldown(&cooldown, &stop).await;
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
                     let res: Result<bool, String> = if big {
                         client
                             .invoke(&tl::functions::upload::SaveBigFilePart {
@@ -453,17 +541,32 @@ async fn upload_bytes_parallel(
                                 *err.lock().unwrap() = Some("Telegram did not keep the file part".into());
                                 return;
                             }
-                            tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
+                            sleep_or_flag(&stop, Duration::from_secs(attempt as u64)).await;
                         }
                         Err(e) => {
-                            attempt += 1;
-                            if attempt > 6 {
-                                stop.store(true, Ordering::SeqCst);
-                                *err.lock().unwrap() = Some(format!("Upload failed: {e}"));
-                                return;
+                            if let Some(wait) = flood_wait_secs(&e) {
+                                if wait > MAX_FLOOD_WAIT_SECS {
+                                    stop.store(true, Ordering::SeqCst);
+                                    *err.lock().unwrap() = Some(format!("Telegram rate limit active ({wait}s). Pausing upload to protect your account."));
+                                    return;
+                                }
+                                flood_attempts += 1;
+                                if flood_attempts > MAX_FLOOD_RETRIES {
+                                    stop.store(true, Ordering::SeqCst);
+                                    *err.lock().unwrap() = Some("Telegram rate limit persisted after repeated waits. Pausing upload to protect your account.".into());
+                                    return;
+                                }
+                                record_shared_cooldown(&cooldown, wait.saturating_add(1));
+                                wait_shared_cooldown(&cooldown, &stop).await;
+                            } else {
+                                attempt += 1;
+                                if attempt > 6 {
+                                    stop.store(true, Ordering::SeqCst);
+                                    *err.lock().unwrap() = Some(format!("Upload failed: {e}"));
+                                    return;
+                                }
+                                sleep_or_flag(&stop, Duration::from_secs(attempt as u64)).await;
                             }
-                            let wait = flood_wait_secs(&e).map(|s| s.clamp(1, 60)).unwrap_or(attempt as u64);
-                            tokio::time::sleep(Duration::from_secs(wait)).await;
                         }
                     }
                 }
@@ -511,6 +614,7 @@ async fn upload_parallel(
     let file_id: i64 = (rand::random::<u64>() & 0x7FFF_FFFF_FFFF_FFFF).max(1) as i64;
     let next = Arc::new(AtomicU64::new(0));
     let stop = Arc::new(AtomicBool::new(false));
+    let cooldown: Arc<std::sync::Mutex<Option<Instant>>> = Arc::new(std::sync::Mutex::new(None));
     let err: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
     let mut tasks = Vec::new();
     let workers = UP_WORKERS.min(total_parts.max(1) as usize);
@@ -519,6 +623,7 @@ async fn upload_parallel(
         let f = file.try_clone().map_err(|e| format!("open error: {e}"))?;
         let next = next.clone();
         let stop = stop.clone();
+        let cooldown = cooldown.clone();
         let err = err.clone();
         let enc = enc.clone();
         let live = live.clone();
@@ -537,6 +642,9 @@ async fn upload_parallel(
                     let mut rx_in = lv.tx_in.subscribe();
                     let need = offset + len as u64;
                     loop {
+                        if stop.load(Ordering::SeqCst) {
+                            return;
+                        }
                         if *rx_in.borrow_and_update() >= need {
                             break;
                         }
@@ -556,10 +664,14 @@ async fn upload_parallel(
                             *err.lock().unwrap() = Some("upload interrupted: the copy stopped early".into());
                             return;
                         }
-                        if rx_in.changed().await.is_err() {
-                            stop.store(true, Ordering::SeqCst);
-                            *err.lock().unwrap() = Some("upload interrupted".into());
-                            return;
+                        match tokio::time::timeout(Duration::from_millis(250), rx_in.changed()).await {
+                            Ok(Ok(())) => {}
+                            Ok(Err(_)) => {
+                                stop.store(true, Ordering::SeqCst);
+                                *err.lock().unwrap() = Some("upload interrupted".into());
+                                return;
+                            }
+                            Err(_) => continue,
                         }
                     }
                 }
@@ -589,7 +701,15 @@ async fn upload_parallel(
                     }
                 }
                 let mut attempt = 0u32;
+                let mut flood_attempts = 0u32;
                 loop {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    wait_shared_cooldown(&cooldown, &stop).await;
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
                     let res: Result<bool, String> = if big {
                         client
                             .invoke(&tl::functions::upload::SaveBigFilePart {
@@ -625,17 +745,32 @@ async fn upload_parallel(
                                 *err.lock().unwrap() = Some("Telegram did not keep the file part".into());
                                 return;
                             }
-                            tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
+                            sleep_or_flag(&stop, Duration::from_secs(attempt as u64)).await;
                         }
                         Err(e) => {
-                            attempt += 1;
-                            if attempt > 6 {
-                                stop.store(true, Ordering::SeqCst);
-                                *err.lock().unwrap() = Some(format!("Upload failed: {e}"));
-                                return;
+                            if let Some(wait) = flood_wait_secs(&e) {
+                                if wait > MAX_FLOOD_WAIT_SECS {
+                                    stop.store(true, Ordering::SeqCst);
+                                    *err.lock().unwrap() = Some(format!("Telegram rate limit active ({wait}s). Pausing upload to protect your account."));
+                                    return;
+                                }
+                                flood_attempts += 1;
+                                if flood_attempts > MAX_FLOOD_RETRIES {
+                                    stop.store(true, Ordering::SeqCst);
+                                    *err.lock().unwrap() = Some("Telegram rate limit persisted after repeated waits. Pausing upload to protect your account.".into());
+                                    return;
+                                }
+                                record_shared_cooldown(&cooldown, wait.saturating_add(1));
+                                wait_shared_cooldown(&cooldown, &stop).await;
+                            } else {
+                                attempt += 1;
+                                if attempt > 6 {
+                                    stop.store(true, Ordering::SeqCst);
+                                    *err.lock().unwrap() = Some(format!("Upload failed: {e}"));
+                                    return;
+                                }
+                                sleep_or_flag(&stop, Duration::from_secs(attempt as u64)).await;
                             }
-                            let wait = flood_wait_secs(&e).map(|s| s.clamp(1, 60)).unwrap_or(attempt as u64);
-                            tokio::time::sleep(Duration::from_secs(wait)).await;
                         }
                     }
                 }
@@ -829,20 +964,24 @@ async fn dl_worker(sh: Arc<DlShared>) {
                 }
                 Err(e) => {
                     let es = e.to_string();
-                    if es.contains("FLOOD_WAIT") {
-                        if sh.floods.fetch_add(1, Ordering::SeqCst) > 300 {
+                    let parsed_flood = flood_wait_secs(&es);
+                    if parsed_flood.is_some() || es.to_uppercase().contains("FLOOD_WAIT") {
+                        if let Some(secs) = parsed_flood {
+                            if secs > MAX_FLOOD_WAIT_SECS {
+                                sh.err.lock().unwrap().get_or_insert_with(|| {
+                                    format!("Telegram rate limit active ({secs}s). Pausing download to protect your account.")
+                                });
+                                sh.stop.store(true, Ordering::SeqCst);
+                                return;
+                            }
+                        }
+                        if sh.floods.fetch_add(1, Ordering::SeqCst) > 60 {
                             sh.err.lock().unwrap().get_or_insert_with(|| format!("Download failed: {es}"));
                             sh.stop.store(true, Ordering::SeqCst);
                             return;
                         }
-                        let secs = flood_wait_secs(&es).map(|s| s.clamp(1, 60)).unwrap_or(2);
-                        let until = Instant::now() + Duration::from_secs(secs);
-                        {
-                            let mut cd = sh.cooldown.lock().unwrap();
-                            if cd.map(|t| until > t).unwrap_or(true) {
-                                *cd = Some(until);
-                            }
-                        }
+                        let secs = parsed_flood.map(|s| s.saturating_add(1)).unwrap_or(2);
+                        record_shared_cooldown(&sh.cooldown, secs);
                         wait_cooldown(&sh).await;
                     } else {
                         attempt += 1;
@@ -2610,6 +2749,7 @@ async fn send_document_with_retry(
 ) -> Result<grammers_client::message::Message, String> {
     let text: String = caption.chars().take(1000).collect();
     let mut attempt = 0u32;
+    let mut flood_attempts = 0u32;
     loop {
         match client
             .send_message(peer, InputMessage::new().document(uploaded.clone()).text(text.clone()))
@@ -2618,13 +2758,20 @@ async fn send_document_with_retry(
             Ok(msg) => return Ok(msg),
             Err(e) => {
                 let s = e.to_string();
-                attempt += 1;
-                if attempt > 6 {
-                    return Err(format!("Telegram refused the file: {s}"));
-                }
                 if let Some(wait) = flood_wait_secs(&s) {
-                    tokio::time::sleep(Duration::from_secs(wait.clamp(1, 45))).await;
-                } else if s.to_uppercase().contains("TIMEOUT") || s.to_uppercase().contains("IO") {
+                    if wait > MAX_FLOOD_WAIT_SECS {
+                        return Err(format!("Telegram rate limit active ({wait}s). Pausing upload to protect your account."));
+                    }
+                    flood_attempts += 1;
+                    if flood_attempts > MAX_FLOOD_RETRIES {
+                        return Err("Telegram rate limit persisted after repeated waits. Pausing upload to protect your account.".into());
+                    }
+                    tokio::time::sleep(Duration::from_secs(wait.saturating_add(1))).await;
+                } else if is_transient_send_err(&s) {
+                    attempt += 1;
+                    if attempt > 6 {
+                        return Err(format!("Telegram refused the file: {s}"));
+                    }
                     tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
                 } else {
                     return Err(format!("Telegram refused the file: {s}"));
@@ -3570,5 +3717,27 @@ mod tests {
             assert!(lim >= 4096 && lim <= DL_CHUNK && lim.is_power_of_two());
             assert!((a % 1_048_576) + lim as u64 <= 1_048_576);
         }
+    }
+
+    #[test]
+    fn flood_wait_parsing() {
+        assert_eq!(flood_wait_secs("rpc error 420: FLOOD_WAIT_37"), Some(37));
+        assert_eq!(flood_wait_secs("rpc error 420: FLOOD_PREMIUM_WAIT_120"), Some(120));
+        assert_eq!(flood_wait_secs("rpc error 420: SLOWMODE_WAIT_15"), Some(15));
+        assert_eq!(flood_wait_secs("flood_wait_9"), Some(9));
+        assert_eq!(flood_wait_secs("rpc error 400: API_ID_INVALID"), None);
+    }
+
+    #[test]
+    fn transient_send_errors() {
+        assert!(is_transient_send_err("request timed out"));
+        assert!(is_transient_send_err("rpc error 500: INTERNAL"));
+        assert!(is_transient_send_err("rpc error 500: RPC_CALL_FAIL"));
+        assert!(is_transient_send_err("io error: connection reset"));
+        assert!(is_transient_send_err("Io(UnexpectedEof)"));
+        assert!(!is_transient_send_err("rpc error 401: SESSION_EXPIRED"));
+        assert!(!is_transient_send_err("rpc error 403: PERMISSION_DENIED"));
+        assert!(!is_transient_send_err("rpc error 303: MIGRATION"));
+        assert!(!is_transient_send_err("rpc error 400: MEDIA_CAPTION_TOO_LONG"));
     }
 }
