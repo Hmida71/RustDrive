@@ -6,7 +6,7 @@
 #define AppName "RustDrive"
 #define AppVersion "0.2.0"
 #define AppPublisher "RustDrive"
-#define AppURL "https://rustdrive.app"
+#define AppURL "https://rustdriveapp.github.io/"
 #define AppExe "RustDrive.exe"
 
 [Setup]
@@ -26,7 +26,7 @@ VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 OutputDir=..\dist
 OutputBaseFilename=RustDrive-Setup
 SetupIconFile=..\assets\logo.ico
@@ -64,14 +64,49 @@ Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\logo.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "msiexec.exe"; Parameters: "/i ""{app}\vendor\winfsp.msi"" /qn /norestart"; StatusMsg: "Installing WinFsp (disk driver) for the full drive mode..."; Flags: shellexec waituntilterminated; Check: NeedsWinFsp
 Filename: "{app}\{#AppExe}"; Parameters: "--autostart on"; Flags: runhidden waituntilterminated; Tasks: autostart; StatusMsg: "Enabling start with Windows..."
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-function NeedsWinFsp(): Boolean;
+function WinFspInstalled(): Boolean;
 begin
-  Result := (not FileExists(ExpandConstant('{commonpf32}\WinFsp\bin\winfsp-x64.dll'))) and (not FileExists(ExpandConstant('{commonpf64}\WinFsp\bin\winfsp-x64.dll')));
+  Result :=
+    FileExists(ExpandConstant('{commonpf32}\WinFsp\bin\winfsp-x64.dll')) or
+    FileExists(ExpandConstant('{commonpf64}\WinFsp\bin\winfsp-x64.dll')) or
+    FileExists(ExpandConstant('{commonpf}\WinFsp\bin\winfsp-x64.dll'));
+end;
+
+function InstallWinFsp(): Boolean;
+var
+  Msi: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  if WinFspInstalled() then
+    Exit;
+  Msi := ExpandConstant('{app}\vendor\winfsp.msi');
+  if not FileExists(Msi) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  Result :=
+    Exec('msiexec.exe', '/i "' + Msi + '" /qn /norestart', '',
+      SW_HIDE, ewWaitUntilTerminated, ResultCode) and
+    (ResultCode = 0) and
+    WinFspInstalled();
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if not InstallWinFsp() then
+      MsgBox('RustDrive could not install WinFsp, the disk driver needed for the local drive.' + #13#10 + #13#10 +
+        'Run the installer again and accept the administrator prompt. If it still fails, ' +
+        'install WinFsp manually from:' + #13#10 + ExpandConstant('{app}\vendor\winfsp.msi'),
+        mbError, MB_OK);
+  end;
 end;
 
 [UninstallRun]

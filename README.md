@@ -82,7 +82,7 @@ Both modes show up in Windows as a real local disk, not a network location.
 | **Size** | 25.5 MB | 32.9 MB |
 | **What it does** | Installs RustDrive for your user, adds a Start menu entry and tray icon. Bundles WinFsp and rclone. | Unzip and run `RustDrive.exe`. Settings, index and cache stay in the folder next to it. |
 
-No administrator password is needed for the normal installer. Copies of the latest build are also in [`site/download/`](site/download/) and [`dist/RustDrive-Setup.exe`](dist/RustDrive-Setup.exe).
+Windows asks for administrator permission once, to install the WinFsp disk driver that gives RustDrive a real local disk. Copies of the latest build are also in [`site/download/`](site/download/) and [`dist/RustDrive-Setup.exe`](dist/RustDrive-Setup.exe).
 
 ---
 

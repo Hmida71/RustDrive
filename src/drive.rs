@@ -155,6 +155,50 @@ pub fn raise_webclient_limit() -> bool {
     r as isize > 32
 }
 
+/// Ask Windows (UAC) to install the bundled WinFsp MSI. Used when WinFsp is
+/// missing (portable build or a cancelled installer prompt) so direct mode can
+/// mount a real local disk instead of the WebDAV fallback.
+pub fn install_winfsp() -> bool {
+    let mut cands: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            cands.push(dir.join("vendor").join("winfsp.msi"));
+            cands.push(dir.join("winfsp.msi"));
+            let mut cur = Some(dir);
+            for _ in 0..3 {
+                if let Some(d) = cur {
+                    cands.push(d.join("vendor").join("winfsp.msi"));
+                    cur = d.parent();
+                }
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        cands.push(cwd.join("vendor").join("winfsp.msi"));
+        cands.push(cwd.join("winfsp.msi"));
+    }
+    let Some(msi) = cands.into_iter().find(|p| p.is_file()) else {
+        return false;
+    };
+    let op: Vec<u16> = "runas".encode_utf16().chain(std::iter::once(0)).collect();
+    let file: Vec<u16> = "msiexec.exe".encode_utf16().chain(std::iter::once(0)).collect();
+    let params: Vec<u16> = format!("/i \"{}\" /qn /norestart", msi.display())
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let r = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            file.as_ptr(),
+            params.as_ptr(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    r as isize > 32
+}
+
 /// Stop rclone at once: used when rclone failed to mount, so no upload is pending.
 fn kill_rclone_now() {
     let mut g = RCLONE_CHILD.lock().unwrap();

@@ -1889,28 +1889,39 @@ impl App {
             }
             ui.label(RichText::new("The drive mounts again with the new mode by itself when no copy is running.").size(12.0).color(DIM));
             if modo == "direto" && !crate::fuse_fs::available() {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "WinFsp is not installed, so direct upload is using the Windows WebDAV fallback. Explorer shows that as a network location (\\\\127.0.0.1@...). Install WinFsp for a real local disk like the normal setup.",
+                    )
+                    .size(12.5)
+                    .color(AMBER),
+                );
+                ui.horizontal(|ui| {
+                    if secondary(ui, "Install WinFsp").clicked() {
+                        if drive::install_winfsp() {
+                            self.shared.log("Started the WinFsp installer (administrator prompt). Quit RustDrive after it finishes, then start RustDrive again and mount.");
+                            self.info("WinFsp installer started. Accept the administrator prompt, finish the installation, then restart RustDrive.");
+                        } else {
+                            self.warn("WinFsp installer not found next to RustDrive. Install WinFsp from winfsp.dev, then restart RustDrive.");
+                        }
+                    }
+                    if let Some(lim) = drive::webclient_limit() {
+                        if lim < drive::WEBCLIENT_MAX_LIMIT
+                            && secondary(ui, "Raise WebDAV limit to 4 GB").clicked()
+                        {
+                            if drive::raise_webclient_limit() {
+                                self.shared.log("Asked Windows (admin) to raise the WebDAV file-size limit to 4 GB. Restart Windows (or the WebClient service) and mount again for it to apply.");
+                                self.info("File-size limit raised to 4 GB. Restart Windows or the WebClient service, then mount again.");
+                            } else {
+                                self.warn("Could not start the elevated limit change (UAC was cancelled).");
+                            }
+                        }
+                    }
+                });
                 if let Some(lim) = drive::webclient_limit() {
                     if lim < drive::WEBCLIENT_MAX_LIMIT {
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!(
-                                    "WinFsp is not available. Direct upload falls back to the Windows WebDAV client, which reports a file-size limit of {} MB on this PC.",
-                                    lim / 1_000_000
-                                ))
-                                .size(12.5)
-                                .color(AMBER),
-                            );
-                            if secondary(ui, "Raise limit to 4 GB (admin)").clicked() {
-                                if drive::raise_webclient_limit() {
-                                    self.shared.log("Asked Windows (admin) to raise the WebDAV file-size limit to 4 GB. Restart Windows (or the WebClient service) and mount again for it to apply.");
-                                    self.info("File-size limit raised to 4 GB. Restart Windows or the WebClient service, then mount again.");
-                                } else {
-                                    self.warn("Could not start the elevated limit change (UAC was cancelled).");
-                                }
-                            }
-                        });
-                        ui.label(RichText::new("Install WinFsp for a real local disk in direct upload mode, or raise this limit (needs admin) / use disk cache mode for large files.").size(11.5).color(MUTED));
+                        ui.label(RichText::new(format!("Fallback file-size limit: {} MB. Install WinFsp for a real local disk and no WebDAV size limit.", lim / 1_000_000)).size(11.5).color(MUTED));
                     }
                 }
             }
