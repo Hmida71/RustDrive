@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RustDrive — Your Telegram account, mounted as a drive</title>
+  <meta name="description" content="RustDrive turns your own Telegram channel into a Windows drive letter. Save files from Explorer and they upload to Telegram. Free, native, no server.">
+  <meta name="theme-color" content="#07080c">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:title" content="RustDrive — Your Telegram account, mounted as a drive">
+  <meta property="og:description" content="Mount your Telegram channel as a drive letter on Windows. Free, native, no server.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/logo.png" type="image/png">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=clash-display@400,500,600&f[]=satoshi@300,400,500,700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
+  <link rel="preload" href="assets/app.png" as="image" fetchpriority="high">
+  <script>document.documentElement.classList.add('js');</script>
+  <link rel="stylesheet" href="styles.css">
+  <script src="assets/vendor/gsap.min.js" defer></script>
+  <script src="assets/vendor/ScrollTrigger.min.js" defer></script>
+  <script src="plasma.js" defer></script>
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <canvas id="plasma" class="plasma" aria-hidden="true"></canvas>
+  <div class="shader-scrim" aria-hidden="true"></div>
+  <div class="cursor-glow" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+  <div class="scroll-progress" aria-hidden="true"><span></span></div>
+
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="RustDrive home">
+        <img class="brand-wordmark" src="assets/logo-wordmark.png" width="136" height="34" alt="RustDrive">
+      </a>
+
+      <nav id="site-nav" class="site-nav" aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#download">Download</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <div class="header-end">
+        <a class="btn btn-primary btn-sm header-cta" href="#download">Get the app</a>
+        <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="site-nav">
+          <span class="nav-toggle-icon" aria-hidden="true"><i></i><i></i></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="container">
+        <h1 class="hero-title">
+          <span class="line"><span>Your Telegram</span></span>
+          <span class="line"><span>account, mounted</span></span>
+          <span class="line"><span>as a <span class="accent">drive</span>.</span></span>
+        </h1>
+
+        <div class="hero-bottom">
+          <p class="lede">RustDrive turns your own Telegram channel into a drive letter. Save files from Explorer and they upload to Telegram. No server, no subscription, no extra account.</p>
+          <div class="hero-cta">
+            <div class="actions">
+              <a class="btn btn-primary" href="download/RustDrive-Setup.exe" download>
+                Download for Windows
+                <svg class="icon-arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 3v9m0 0 3.5-3.5M8 12 4.5 8.5"/>
+                </svg>
+              </a>
+              <a class="btn btn-ghost" href="#how">
+                See how it works
+                <svg class="icon-arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 8h10m0 0-4-4m4 4-4 4"/>
+                </svg>
+              </a>
+            </div>
+            <p class="fineprint">25.5&nbsp;MB installer for 64-bit Windows 10 and 11.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="container">
+        <figure class="hero-shot">
+          <div class="shot-glow" aria-hidden="true"></div>
+          <div class="shot-frame" data-tilt>
+            <div class="shot-inner">
+              <img src="assets/app.png" width="1183" height="771" alt="RustDrive Connect page with the Drive, Telegram API and Sign in cards" fetchpriority="high" decoding="async">
+            </div>
+          </div>
+          <figcaption>The Connect page: drive, API keys and QR sign in in one place.</figcaption>
+        </figure>
+      </div>
+
+      <div class="stats" aria-label="RustDrive in numbers">
+        <div class="container hook reveal">
+          <span class="hook-label">Scale check</span>
+          <div class="hook-flow" role="img" aria-label="The app is 6.7 megabytes. The drive holds as many bytes as your Telegram account allows.">
+            <span class="hook-from">6.7 <small>MB</small></span>
+            <span class="hook-arrow" aria-hidden="true"><i></i></span>
+            <span class="hook-to" aria-hidden="true"><b data-roll>∞</b><small>bytes</small></span>
+            <span class="hook-copy">One tiny download. Your Telegram sets the ceiling.</span>
+          </div>
+        </div>
+
+        <div class="container stats-row">
+          <div class="stat reveal" style="--i:0">
+            <div class="stat-value"><span data-count="6.7" data-decimals="1">6.7</span><small>MB</small></div>
+            <p class="stat-label">The whole app.</p>
+            <p class="stat-sub">A single native .exe that starts in the tray.</p>
+          </div>
+          <div class="stat reveal" style="--i:1">
+            <div class="stat-value"><span data-count="0">0</span></div>
+            <p class="stat-label">Servers in the middle.</p>
+            <p class="stat-sub">Files live in your own Telegram channel.</p>
+          </div>
+          <div class="stat reveal" style="--i:2">
+            <div class="stat-value"><span data-count="1">1</span></div>
+            <p class="stat-label">Drive letter.</p>
+            <p class="stat-sub">Works in Explorer and every app.</p>
+          </div>
+          <div class="stat reveal" style="--i:3">
+            <div class="stat-value" aria-label="Any size"><span class="stat-infinity" aria-hidden="true">∞</span></div>
+            <p class="stat-label">File size.</p>
+            <p class="stat-sub">Large files split, upload and rejoin automatically.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="ticker" aria-hidden="true">
+        <div class="ticker-track">
+          <div class="ticker-group">
+            <span>Telegram-native storage</span>
+            <span>Real drive letter</span>
+            <span>AES-256 encryption</span>
+            <span>Automatic file splitting</span>
+            <span>Portable build</span>
+            <span>Starts in the tray</span>
+          </div>
+          <div class="ticker-group">
+            <span>Telegram-native storage</span>
+            <span>Real drive letter</span>
+            <span>AES-256 encryption</span>
+            <span>Automatic file splitting</span>
+            <span>Portable build</span>
+            <span>Starts in the tray</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow"><b>01</b> Features</p>
+            <h2>A drive letter that lives in your <span class="accent">chat</span>.</h2>
+          </div>
+          <p>Everything you expect from a cloud drive, done with your own Telegram account.</p>
+        </div>
+
+        <div class="bento">
+          <article class="card card-wide reveal" style="--i:0">
+            <div class="card-head">
+              <span class="icon-wrap">
+                <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/>
+                </svg>
+              </span>
+              <h3>Open it like any other disk</h3>
+            </div>
+            <p>Mount your channel as a drive letter and use it from Explorer, Word, a backup tool or a game save folder. RustDrive runs a local WebDAV server behind a WinFsp file system, so Windows sees a real local disk.</p>
+            <div class="mock" aria-hidden="true">
+              <div class="mock-bar">
+                <span class="mock-path">W:\</span>
+                <span class="mock-live">Mounted</span>
+              </div>
+              <ul class="mock-list">
+                <li><span class="mock-folder"></span><span class="mock-name">Documents</span></li>
+                <li><span class="mock-folder"></span><span class="mock-name">Photos</span></li>
+                <li><span class="mock-folder"></span><span class="mock-name">Backups</span></li>
+                <li class="mock-upload">
+                  <span class="mock-file"></span>
+                  <span class="mock-name">project-archive.zip</span>
+                  <span class="mock-tag">Uploading</span>
+                  <span class="mock-progress"><i></i></span>
+                </li>
+                <li><span class="mock-file"></span><span class="mock-name">notes.md</span><span class="mock-tag">Synced</span></li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="card card-tint reveal" style="--i:1">
+            <div class="card-head">
+              <span class="icon-wrap">
+                <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/>
+                </svg>
+              </span>
+              <h3>Encryption when you want it</h3>
+            </div>
+            <p>Choose a password and RustDrive encrypts every new file with AES-256-CTR before it leaves your PC. The key is wrapped with your password and never sent to Telegram.</p>
+            <div class="chip-row" aria-hidden="true">
+              <span>AES-256</span>
+              <span>CTR mode</span>
+              <span>Local key</span>
+            </div>
+            <p class="card-note">Do not lose the password. Without it, encrypted files cannot be recovered.</p>
+          </article>
+
+          <article class="card reveal" style="--i:2">
+            <div class="card-head">
+              <span class="icon-wrap">
+                <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 8h10m0 0-3-3m3 3-3 3M20 16H10m0 0 3-3m-3 3 3 3"/>
+                </svg>
+              </span>
+              <h3>Large files split automatically</h3>
+            </div>
+            <p>Big files are cut into parts under the Telegram limit, uploaded one by one, and joined again when you open them. You just copy the file.</p>
+          </article>
+
+          <article class="card reveal" style="--i:3">
+            <div class="card-head">
+              <span class="icon-wrap">
+                <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M5 19h14"/>
+                </svg>
+              </span>
+              <h3>An index that follows you</h3>
+            </div>
+            <p>Your file list is saved in your Telegram channel as a backup. Install RustDrive on a new PC, sign in with the same account, and your drive comes back. Changes from two PCs are merged.</p>
+          </article>
+
+          <article class="card reveal" style="--i:4">
+            <div class="card-head">
+              <span class="icon-wrap">
+                <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/><circle cx="12" cy="12" r="4"/>
+                </svg>
+              </span>
+              <h3>Stays out of your way</h3>
+            </div>
+            <p>Close the window and the app keeps running in the tray. Mount at launch, start with Windows, pick a cache limit, and read a plain activity log when you need it.</p>
+          </article>
+
+          <article class="card reveal" style="--i:5">
+            <div class="card-head">
+              <span class="icon-wrap">
+                <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/>
+                </svg>
+              </span>
+              <h3>Signs in the Telegram way</h3>
+            </div>
+            <p>Scan a QR code with your phone, or get a login code. Two-step passwords are asked only when 2FA is on, and are never stored.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow"><b>02</b> How it works</p>
+            <h2>From download to drive in <span class="accent">three steps</span>.</h2>
+          </div>
+          <p>Setup takes about two minutes. You need a Telegram account and a phone with the Telegram app.</p>
+        </div>
+
+        <ol class="steps">
+          <li class="step reveal" style="--i:0">
+            <span class="step-num" aria-hidden="true">01</span>
+            <h3>Get your API keys</h3>
+            <p>Open <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a>, sign in with your phone number, and open <em>API development tools</em>. Create an app with any name. Copy the <b>API ID</b> and <b>API Hash</b>.</p>
+          </li>
+          <li class="step reveal" style="--i:1">
+            <span class="step-num" aria-hidden="true">02</span>
+            <h3>Connect RustDrive</h3>
+            <p>Paste both values on the Connect page and press <em>Save + Connect</em>. Then press <em>Sign in with QR</em> and scan it from Telegram, or use your phone number.</p>
+          </li>
+          <li class="step reveal" style="--i:2">
+            <span class="step-num" aria-hidden="true">03</span>
+            <h3>Mount your drive</h3>
+            <p>Press <em>Mount drive</em>. Explorer gets a new letter, for example <b>W:</b>. Copy files in and out as usual. In <em>Direct upload</em> mode the copy waits for Telegram at your real upload speed; in <em>Disk cache</em> mode the copy finishes fast and uploads continue in the background.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow"><b>03</b> Download</p>
+            <h2>Get <span class="accent">RustDrive</span>.</h2>
+          </div>
+          <p>Version 0.2.0 for 64-bit Windows 10 and 11. Free to use.</p>
+        </div>
+
+        <div class="download-grid">
+          <article class="download-card download-card-main reveal" style="--i:0">
+            <div class="download-top">
+              <p class="badge">Recommended</p>
+              <span class="download-os">Windows · x64</span>
+            </div>
+            <h3>Installer</h3>
+            <p>Installs the app for your user, adds a Start menu entry and a tray icon. No administrator password is needed.</p>
+            <div class="download-actions">
+              <a class="btn btn-primary" href="download/RustDrive-Setup.exe" download>
+                Download installer
+                <svg class="icon-arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 3v9m0 0 3.5-3.5M8 12 4.5 8.5"/>
+                </svg>
+              </a>
+              <p class="fineprint">25.5&nbsp;MB (includes WinFsp &amp; rclone)</p>
+            </div>
+          </article>
+
+          <article class="download-card reveal" style="--i:1">
+            <div class="download-top">
+              <p class="badge badge-muted">Portable</p>
+              <span class="download-os">No install</span>
+            </div>
+            <h3>Portable</h3>
+            <p>Unzip the folder and run RustDrive.exe. Settings, index and cache stay in the folder next to it. Good for a USB stick.</p>
+            <div class="download-actions">
+              <a class="btn btn-outline" href="download/RustDrive-Portable.zip" download>
+                Download portable
+                <svg class="icon-arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 3v9m0 0 3.5-3.5M8 12 4.5 8.5"/>
+                </svg>
+              </a>
+              <p class="fineprint">32.9&nbsp;MB, no install needed</p>
+            </div>
+          </article>
+        </div>
+
+        <div class="requirements reveal">
+          <h3>Before you start</h3>
+          <ul>
+            <li><span class="req-k">01</span>Windows 10 or 11 on a 64-bit PC.</li>
+            <li><span class="req-k">02</span>A Telegram account, and the Telegram app on your phone to scan the QR code.</li>
+            <li><span class="req-k">03</span>Your own API ID and API Hash from <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a>.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="container faq-layout">
+        <div class="section-head">
+          <p class="eyebrow"><b>04</b> FAQ</p>
+          <h2>Questions, <span class="accent">answered</span>.</h2>
+        </div>
+
+        <div class="faq">
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false" aria-controls="faq-1" id="faq-q-1">
+              <span>Where are my files stored?</span>
+              <span class="faq-icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq-a" id="faq-1" role="region" aria-labelledby="faq-q-1">
+              <div class="faq-a-inner">
+                <p>In messages inside your own Telegram channel. RustDrive creates the channel on first use, and only your Telegram account can read it. No RustDrive server touches your data.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false" aria-controls="faq-2" id="faq-q-2">
+              <span>Is it free?</span>
+              <span class="faq-icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq-a" id="faq-2" role="region" aria-labelledby="faq-q-2">
+              <div class="faq-a-inner">
+                <p>Yes. RustDrive does not charge money. Telegram’s own limits apply, such as the maximum size of one file and the storage of your account.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false" aria-controls="faq-3" id="faq-q-3">
+              <span>What happens to very large files?</span>
+              <span class="faq-icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq-a" id="faq-3" role="region" aria-labelledby="faq-q-3">
+              <div class="faq-a-inner">
+                <p>RustDrive cuts them into parts that fit the Telegram limit, uploads each part, and joins them again when you open the file. You copy and open the file as usual.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false" aria-controls="faq-4" id="faq-q-4">
+              <span>How does encryption work?</span>
+              <span class="faq-icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq-a" id="faq-4" role="region" aria-labelledby="faq-q-4">
+              <div class="faq-a-inner">
+                <p>Turn it on from the Encryption page with a password of at least 6 characters. Every new file is encrypted with AES-256-CTR before upload. The password is never stored or sent. If you lose it, encrypted files cannot be recovered.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false" aria-controls="faq-5" id="faq-q-5">
+              <span>Can I use the same drive on two PCs?</span>
+              <span class="faq-icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq-a" id="faq-5" role="region" aria-labelledby="faq-q-5">
+              <div class="faq-a-inner">
+                <p>Yes. The index is backed up to your Telegram channel. Sign in on the second PC and the file list comes back. Changes from both PCs are merged.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false" aria-controls="faq-6" id="faq-q-6">
+              <span>Do I need to install other software?</span>
+              <span class="faq-icon" aria-hidden="true"></span>
+            </button>
+            <div class="faq-a" id="faq-6" role="region" aria-labelledby="faq-q-6">
+              <div class="faq-a-inner">
+                <p>No. RustDrive bundles WinFsp + rclone for a real local disk and full disk-cache mode, and falls back to the WebDAV client built into Windows automatically if WinFsp is not installed.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <div class="footer-brand">
+          <a class="brand" href="#top" aria-label="RustDrive home">
+            <img class="brand-wordmark" src="assets/logo-wordmark.png" width="136" height="34" alt="RustDrive">
+          </a>
+          <p class="footer-tag">Your files, in your chat.<br>No server. No subscription.</p>
+        </div>
+
+        <nav class="footer-links" aria-label="Footer">
+          <a href="#features">Features</a>
+          <a href="#how">How it works</a>
+          <a href="#download">Download</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+
+        <a class="to-top" href="#top">
+          Back to top
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 13V4m0 0L4.5 7.5M8 4l3.5 3.5"/>
+          </svg>
+        </a>
+      </div>
+
+      <p class="footer-mark" aria-hidden="true">Rust<span>Drive</span></p>
+
+      <div class="footer-bottom">
+        <p>© <span id="year">2026</span> RustDrive</p>
+        <p>A native Windows app inspired by Tele2Drive.</p>
+      </div>
+    </div>
+  </footer>
+
+  <noscript>
+    <style>
+      .faq-a { grid-template-rows: 1fr !important; }
+      .faq-q { cursor: default; }
+    </style>
+  </noscript>
+</body>
+</html>

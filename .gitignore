@@ -1,0 +1,9 @@
+/target/
+/build-out/
+/.cloud-attachments/
+/.freebuff/
+/Tele2Drive-example-app/
+
+# Keep the installer, but not the unpacked portable folder duplicates.
+/dist/*
+!/dist/RustDrive-Setup.exe
