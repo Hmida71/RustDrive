@@ -68,13 +68,15 @@ Both modes show up in Windows as a real local disk, not a network location.
 
 > **Windows 10 / 11 · 64-bit**
 
+**Latest release:** [**RustDrive v0.2.0 on GitHub Releases**](https://github.com/Hmida71/RustDrive/releases/latest)
+
 | | Installer (recommended) | Portable |
 |---|---|---|
-| **File** | [`site/download/RustDrive-Setup.exe`](site/download/RustDrive-Setup.exe) | [`site/download/RustDrive-Portable.zip`](site/download/RustDrive-Portable.zip) |
+| **File** | [`RustDrive-Setup.exe`](https://github.com/Hmida71/RustDrive/releases/download/v0.2.0/RustDrive-Setup.exe) | [`RustDrive-Portable.zip`](https://github.com/Hmida71/RustDrive/releases/download/v0.2.0/RustDrive-Portable.zip) |
 | **Size** | 25.5 MB | 32.9 MB |
 | **What it does** | Installs RustDrive for your user, adds a Start menu entry and tray icon. Bundles WinFsp and rclone. | Unzip and run `RustDrive.exe`. Settings, index and cache stay in the folder next to it. |
 
-No administrator password is needed for the normal installer. A copy of the latest installer is also in [`dist/RustDrive-Setup.exe`](dist/RustDrive-Setup.exe).
+No administrator password is needed for the normal installer. Copies of the latest build are also in [`site/download/`](site/download/) and [`dist/RustDrive-Setup.exe`](dist/RustDrive-Setup.exe).
 
 ---
 
