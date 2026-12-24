@@ -80,6 +80,7 @@ fn main() {
         chats: Mutex::new(Vec::new()),
         port: AtomicU16::new(0),
         mounting: AtomicBool::new(false),
+        token: crypto::hex(&crypto::random_bytes(32)),
         cmd_tx: tx,
     });
 

@@ -125,8 +125,10 @@ pub fn new_ctr(key: &Key) -> (String, CtrState) {
     (B64.encode(&iv), CtrState(cipher))
 }
 
+#[allow(dead_code)]
 pub struct CtrState(pub ctr::Ctr128BE<aes::Aes256>);
 
+#[allow(dead_code)]
 impl CtrState {
     pub fn apply(&mut self, buf: &mut [u8]) {
         self.0.apply_keystream(buf);
@@ -138,4 +140,144 @@ pub fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+// ---------- Encrypt-then-MAC (HMAC-SHA256) for encrypted files ----------
+//
+// Files keep the AES-256-CTR format (compatible with Tele2Drive) but new
+// encrypted uploads also store a 32-byte HMAC-SHA256 over the ciphertext.
+// This detects tampering with the encrypted data stored in Telegram.
+
+const MAC_KEY_DOMAIN: &[u8] = b"rustdrive-mac-key-v1";
+const PART_MAC_DOMAIN: &[u8] = b"rustdrive-part-mac-v1";
+
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut block_key = [0u8; 64];
+    if key.len() > 64 {
+        let mut h = Sha256::new();
+        h.update(key);
+        let d = h.finalize();
+        block_key[..32].copy_from_slice(&d);
+    } else {
+        block_key[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= block_key[i];
+        opad[i] ^= block_key[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(data);
+    let inner_digest = inner.finalize();
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_digest);
+    let out = outer.finalize();
+    let mut res = [0u8; 32];
+    res.copy_from_slice(&out);
+    res
+}
+
+/// Derive the per-drive MAC key from the master encryption key.
+pub fn mac_key(key: &Key) -> [u8; 32] {
+    hmac_sha256(key, MAC_KEY_DOMAIN)
+}
+
+/// Streaming HMAC-SHA256 over a part's ciphertext, bound to its IV and size.
+pub struct PartMac {
+    inner: Sha256,
+    opad_key: [u8; 64],
+}
+
+impl PartMac {
+    pub fn new(key: &Key, iv_b64: &str, size: u64) -> Result<Self, String> {
+        let iv = B64.decode(iv_b64).map_err(|_| "Invalid IV".to_string())?;
+        if iv.len() != 16 {
+            return Err("Invalid IV length".into());
+        }
+        let mk = mac_key(key);
+        let mut block_key = [0u8; 64];
+        block_key[..32].copy_from_slice(&mk);
+        let mut ipad = [0x36u8; 64];
+        let mut opad_key = [0x5cu8; 64];
+        for i in 0..64 {
+            ipad[i] ^= block_key[i];
+            opad_key[i] ^= block_key[i];
+        }
+        let mut inner = Sha256::new();
+        inner.update(ipad);
+        inner.update(PART_MAC_DOMAIN);
+        inner.update(iv);
+        inner.update(size.to_le_bytes());
+        Ok(Self { inner, opad_key })
+    }
+
+    pub fn update(&mut self, ciphertext: &[u8]) {
+        self.inner.update(ciphertext);
+    }
+
+    pub fn finalize(self) -> String {
+        let inner_digest = self.inner.finalize();
+        let mut outer = Sha256::new();
+        outer.update(self.opad_key);
+        outer.update(inner_digest);
+        let out = outer.finalize();
+        B64.encode(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_key() -> Key {
+        [7u8; 32]
+    }
+
+    #[test]
+    fn ctr_roundtrip_and_offsets() {
+        let key = test_key();
+        let (iv, _) = new_ctr(&key);
+        let mut whole = b"rustdrive test payload 0123456789".to_vec();
+        apply_ctr(&key, &iv, 0, &mut whole).unwrap();
+        assert_ne!(&whole[..], &b"rustdrive test payload 0123456789"[..]);
+        let mut piece = whole[5..17].to_vec();
+        apply_ctr(&key, &iv, 5, &mut piece).unwrap();
+        assert_eq!(&piece[..], &b"rive test pa"[..]);
+    }
+
+    #[test]
+    fn part_mac_detects_tampering() {
+        let key = test_key();
+        let (iv, _) = new_ctr(&key);
+        let plain = b"secret file contents".to_vec();
+        let mut ct = plain.clone();
+        apply_ctr(&key, &iv, 0, &mut ct).unwrap();
+        let mut m = PartMac::new(&key, &iv, plain.len() as u64).unwrap();
+        m.update(&ct);
+        let tag = m.finalize();
+        let mut m2 = PartMac::new(&key, &iv, plain.len() as u64).unwrap();
+        m2.update(&ct);
+        assert_eq!(tag, m2.finalize());
+
+        let mut bad = ct.clone();
+        bad[0] ^= 1;
+        let mut m3 = PartMac::new(&key, &iv, plain.len() as u64).unwrap();
+        m3.update(&bad);
+        assert_ne!(tag, m3.finalize());
+
+        let mut other_size = PartMac::new(&key, &iv, plain.len() as u64 + 1).unwrap();
+        other_size.update(&ct);
+        assert_ne!(tag, other_size.finalize());
+    }
+
+    #[test]
+    fn wrap_unwrap_key_roundtrip_and_wrong_password() {
+        let key = [42u8; 32];
+        let vault = wrap_key(&key, "correct horse").unwrap();
+        assert_eq!(unwrap_key(&vault, "correct horse").unwrap(), key);
+        assert!(unwrap_key(&vault, "wrong password").is_err());
+    }
 }

@@ -18,7 +18,7 @@ type NameCb = Option<unsafe extern "C" fn(*const c_char, *mut c_void)>;
 
 extern "C" {
     fn wd_fuse_available() -> i32;
-    fn wd_fuse_mount(letter: *const u16, port: i32, errbuf: *mut c_char, errcap: i32) -> i32;
+    fn wd_fuse_mount(letter: *const u16, port: i32, token: *const c_char, errbuf: *mut c_char, errcap: i32) -> i32;
     fn wd_fuse_unmount() -> i32;
 }
 
@@ -32,10 +32,11 @@ pub fn available() -> bool {
     unsafe { wd_fuse_available() != 0 }
 }
 
-pub fn mount(letter: char, port: u16) -> Result<(), String> {
+pub fn mount(letter: char, port: u16, token: &str) -> Result<(), String> {
     let mut w: Vec<u16> = format!("{letter}:").encode_utf16().chain(std::iter::once(0)).collect();
+    let t = CString::new(token).map_err(|_| "Invalid server token".to_string())?;
     let mut buf = [0i8; 512];
-    let rc = unsafe { wd_fuse_mount(w.as_mut_ptr(), port as i32, buf.as_mut_ptr(), buf.len() as i32) };
+    let rc = unsafe { wd_fuse_mount(w.as_mut_ptr(), port as i32, t.as_ptr(), buf.as_mut_ptr(), buf.len() as i32) };
     if rc == 0 {
         Ok(())
     } else {

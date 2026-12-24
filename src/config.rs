@@ -155,20 +155,56 @@ pub fn ensure_dirs(dir: &Path) {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+struct Credentials {
+    #[serde(default)]
+    api_id: Option<i64>,
+    #[serde(default)]
+    api_hash: String,
+}
+
+fn credentials_path(dir: &Path) -> PathBuf {
+    dir.join("credentials.dat")
+}
+
 pub fn load_config(dir: &Path) -> Config {
     let p = dir.join("config.json");
-    if let Ok(raw) = std::fs::read(&p) {
-        if let Ok(c) = serde_json::from_slice::<Config>(&raw) {
-            return c;
+    let mut c = if let Ok(raw) = std::fs::read(&p) {
+        serde_json::from_slice::<Config>(&raw).unwrap_or_default()
+    } else {
+        Config::default()
+    };
+    if let Some(raw) = native::read_protected(&credentials_path(dir)) {
+        if let Ok(cr) = serde_json::from_slice::<Credentials>(&raw) {
+            c.api_id = cr.api_id;
+            c.api_hash = cr.api_hash;
+            c
+        } else {
+            c
         }
+    } else {
+        // Migrate legacy plaintext API credentials out of config.json.
+        if c.api_id.is_some() || !c.api_hash.is_empty() {
+            save_config(dir, &c);
+        }
+        c
     }
-    Config::default()
 }
 
 pub fn save_config(dir: &Path, cfg: &Config) {
+    let creds = Credentials { api_id: cfg.api_id, api_hash: cfg.api_hash.clone() };
+    let cpath = credentials_path(dir);
+    if creds.api_id.is_none() && creds.api_hash.is_empty() {
+        let _ = std::fs::remove_file(&cpath);
+    } else if let Ok(raw) = serde_json::to_vec(&creds) {
+        let _ = native::write_protected(&cpath, &raw);
+    }
+    let mut clean = cfg.clone();
+    clean.api_id = None;
+    clean.api_hash.clear();
     let p = dir.join("config.json");
     let tmp = dir.join("config.json.tmp");
-    if let Ok(json) = serde_json::to_vec_pretty(cfg) {
+    if let Ok(json) = serde_json::to_vec_pretty(&clean) {
         if std::fs::write(&tmp, json).is_ok() {
             let _ = std::fs::rename(&tmp, &p);
         }
@@ -197,4 +233,36 @@ pub fn save_local_key(dir: &Path, key: &[u8; 32]) {
 
 pub fn forget_local_key(dir: &Path) {
     let _ = std::fs::remove_file(dir.join("key.dat"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn api_credentials_are_not_kept_in_plaintext_config() {
+        let dir = std::env::temp_dir().join(format!(
+            "rustdrive-config-test-{}",
+            crate::crypto::hex(&crate::crypto::random_bytes(4))
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        // Legacy plaintext config.
+        let legacy = r#"{"apiId":12345,"apiHash":"secret-hash-value","letter":"W"}"#;
+        std::fs::write(dir.join("config.json"), legacy).unwrap();
+
+        let cfg = load_config(&dir);
+        assert_eq!(cfg.api_id, Some(12345));
+        assert_eq!(cfg.api_hash, "secret-hash-value");
+
+        let raw = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        assert!(!raw.contains("secret-hash-value"), "{raw}");
+        assert!(!raw.contains("12345"), "{raw}");
+        assert!(raw.contains("\"apiHash\": \"\""), "{raw}");
+        assert!(dir.join("credentials.dat").is_file());
+
+        let again = load_config(&dir);
+        assert_eq!(again.api_id, Some(12345));
+        assert_eq!(again.api_hash, "secret-hash-value");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

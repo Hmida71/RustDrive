@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#-download"><img src="https://img.shields.io/badge/version-0.2.0-success?style=flat-square" alt="Version 0.2.0"></a>
+  <a href="#-download"><img src="https://img.shields.io/badge/version-0.3.0-success?style=flat-square" alt="Version 0.3.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square" alt="License Apache 2.0"></a>
   <a href="#-download"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078D6?style=flat-square&logo=windows" alt="Windows 10 and 11 x64"></a>
   <img src="https://img.shields.io/badge/built%20with-Rust-orange?style=flat-square&logo=rust" alt="Built with Rust">
@@ -62,11 +62,13 @@ Both modes show up in Windows as a real local disk, not a network location.
 - **Fast reads with read-ahead** — a per-handle 8 MB read-ahead cache makes hashing, previews and media playback smooth, and handles reads that cross cache boundaries correctly.
 - **Large files split automatically** — files larger than Telegram's per-file limit are cut into parts, uploaded one by one and rejoined when you open them.
 - **Your index follows you** — the file list is backed up to your Telegram channel. Sign in on another PC and your folders come back; changes from two PCs are merged.
-- **Optional AES-256 encryption** — choose a password and new files are encrypted before they leave your PC. The key never goes to Telegram. *(Do not lose the password — encrypted files cannot be recovered without it.)*
+- **Optional AES-256 encryption** — choose a password and new files are encrypted before they leave your PC. The key never goes to Telegram. New encrypted uploads also carry an HMAC-SHA256 verified on read, so tampering is detected. *(Do not lose the password — encrypted files cannot be recovered without it.)*
 - **Works with what you already use** — folders, rename, delete, recursive delete, copy, move and any Windows app that uses normal file APIs.
 - **Stays out of the way** — runs in the tray, can start with Windows, mount at launch, and keeps a plain activity log.
 - **Telegram-native sign in** — scan a QR code or use your phone number. Two-step verification is asked only when enabled and is never stored.
-- **Offline fallback** — if WinFsp is not installed, Direct mode falls back to the Windows WebDAV client automatically.
+- **Protected local state** — the Telegram session and API credentials are stored with Windows DPAPI (bound to your user account), and the loopback WebDAV server requires a random per-run token.
+- **Never a surprise network drive** — WinFsp is installed by setup and required for both modes; if it is missing, RustDrive shows an Install WinFsp button instead of falling back to `DavWWWRoot`.
+- **Verified downloads** — every release includes `SHA256SUMS.txt`; see [SECURITY.md](SECURITY.md) for the threat model.
 
 ---
 
@@ -74,15 +76,15 @@ Both modes show up in Windows as a real local disk, not a network location.
 
 > **Windows 10 / 11 · 64-bit**
 
-**Latest release:** [**RustDrive v0.2.0 on GitHub Releases**](https://github.com/RustDriveApp/RustDrive/releases/latest)
+**Latest release:** [**RustDrive v0.3.0 on GitHub Releases**](https://github.com/RustDriveApp/RustDrive/releases/latest)
 
 | | Installer (recommended) | Portable |
 |---|---|---|
-| **File** | [`RustDrive-Setup.exe`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.2.0/RustDrive-Setup.exe) | [`RustDrive-Portable.zip`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.2.0/RustDrive-Portable.zip) |
+| **File** | [`RustDrive-Setup.exe`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.3.0/RustDrive-Setup.exe) | [`RustDrive-Portable.zip`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.3.0/RustDrive-Portable.zip) |
 | **Size** | 25.5 MB | 32.9 MB |
-| **What it does** | Installs RustDrive for your user, adds a Start menu entry and tray icon. Bundles WinFsp and rclone. | Unzip and run `RustDrive.exe`. Settings, index and cache stay in the folder next to it. |
+| **What it does** | Installs RustDrive for all users, adds a Start menu entry and tray icon. Bundles WinFsp and rclone. | Unzip and run `RustDrive.exe`. Settings, index and cache stay in the folder next to it. |
 
-Windows asks for administrator permission once, to install the WinFsp disk driver that gives RustDrive a real local disk. Copies of the latest build are also in [`site/download/`](site/download/) and [`dist/RustDrive-Setup.exe`](dist/RustDrive-Setup.exe).
+Windows asks for administrator permission once, to install the WinFsp disk driver that gives RustDrive a real local disk. Downloads can be verified against [`SHA256SUMS.txt`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.3.0/SHA256SUMS.txt). Copies of the latest build are also in [`site/download/`](site/download/) and [`dist/RustDrive-Setup.exe`](dist/RustDrive-Setup.exe).
 
 ---
 

@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install MinGW gcc
+        shell: pwsh
+        run: |
+          $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+          if (-not $gcc) {
+            choco install mingw --no-progress -y
+          }
+      - name: Build and test
+        shell: pwsh
+        run: |
+          if (Test-Path "$env:USERPROFILE\.cargo\tools\mingw64\bin") {
+            $env:PATH = "$env:USERPROFILE\.cargo\tools\mingw64\bin;$env:PATH"
+          }
+          cargo build --release --bin rustdrive
+          cargo test

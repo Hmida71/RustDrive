@@ -1892,7 +1892,7 @@ impl App {
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(
-                        "WinFsp is not installed, so direct upload is using the Windows WebDAV fallback. Explorer shows that as a network location (\\\\127.0.0.1@...). Install WinFsp for a real local disk like the normal setup.",
+                        "WinFsp is not installed. RustDrive needs WinFsp to mount a real local disk; it will not fall back to a network drive.",
                     )
                     .size(12.5)
                     .color(AMBER),
@@ -1906,24 +1906,7 @@ impl App {
                             self.warn("WinFsp installer not found next to RustDrive. Install WinFsp from winfsp.dev, then restart RustDrive.");
                         }
                     }
-                    if let Some(lim) = drive::webclient_limit() {
-                        if lim < drive::WEBCLIENT_MAX_LIMIT
-                            && secondary(ui, "Raise WebDAV limit to 4 GB").clicked()
-                        {
-                            if drive::raise_webclient_limit() {
-                                self.shared.log("Asked Windows (admin) to raise the WebDAV file-size limit to 4 GB. Restart Windows (or the WebClient service) and mount again for it to apply.");
-                                self.info("File-size limit raised to 4 GB. Restart Windows or the WebClient service, then mount again.");
-                            } else {
-                                self.warn("Could not start the elevated limit change (UAC was cancelled).");
-                            }
-                        }
-                    }
                 });
-                if let Some(lim) = drive::webclient_limit() {
-                    if lim < drive::WEBCLIENT_MAX_LIMIT {
-                        ui.label(RichText::new(format!("Fallback file-size limit: {} MB. Install WinFsp for a real local disk and no WebDAV size limit.", lim / 1_000_000)).size(11.5).color(MUTED));
-                    }
-                }
             }
             let cache = self.shared.dir.join("cache").join("rclone");
             let (pn, pb) = drive::pending_cache_info(&cache);

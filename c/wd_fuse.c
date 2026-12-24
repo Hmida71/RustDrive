@@ -45,6 +45,9 @@
 #define RD_SEND_CHUNK (256u * 1024)
 #define RD_READAHEAD (8u * 1024 * 1024) /* read-ahead cache per open file */
 
+/* Random per-run secret shared with the Rust loopback server. */
+static char g_token[128];
+
 /* ---------- Rust callbacks ---------- */
 typedef struct {
     int exists;
@@ -204,8 +207,8 @@ static int http_simple(int port, const char *method, const char *path, const cha
     if (!enc) return 0;
     char hdr[4608];
     int hl = _snprintf(hdr, sizeof(hdr) - 1,
-        "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: %zu\r\nConnection: close\r\n%s\r\n",
-        method, enc, port, blen, extra ? extra : "");
+        "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-RustDrive-Token: %s\r\nContent-Length: %zu\r\nConnection: close\r\n%s\r\n",
+        method, enc, port, g_token, blen, extra ? extra : "");
     free(enc);
     if (hl <= 0) return 0;
     hdr[hl] = 0;
@@ -226,8 +229,8 @@ static int http_get_range(int port, const char *path, uint64_t off, size_t len,
     if (!enc) return 0;
     char hdr[1024];
     _snprintf(hdr, sizeof(hdr) - 1,
-        "GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nRange: bytes=%llu-%llu\r\nConnection: close\r\n\r\n",
-        enc, port, (unsigned long long)off, (unsigned long long)(off + (len ? len : 1) - 1));
+        "GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-RustDrive-Token: %s\r\nRange: bytes=%llu-%llu\r\nConnection: close\r\n\r\n",
+        enc, port, g_token, (unsigned long long)off, (unsigned long long)(off + (len ? len : 1) - 1));
     free(enc);
     SOCKET s = sock_connect(port);
     if (s == INVALID_SOCKET) return 0;
@@ -471,8 +474,8 @@ static SOCKET put_open(int port, const char *path, uint64_t total) {
     if (!enc) return INVALID_SOCKET;
     char hdr[1024];
     _snprintf(hdr, sizeof(hdr) - 1,
-        "PUT %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: %llu\r\nConnection: close\r\n\r\n",
-        enc, port, (unsigned long long)total);
+        "PUT %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-RustDrive-Token: %s\r\nContent-Length: %llu\r\nConnection: close\r\n\r\n",
+        enc, port, g_token, (unsigned long long)total);
     free(enc);
     SOCKET s = sock_connect(port);
     if (s == INVALID_SOCKET) return INVALID_SOCKET;
@@ -1860,9 +1863,14 @@ int wd_fuse_available(void) {
     return load_winfsp();
 }
 
-int wd_fuse_mount(const wchar_t *letter, int port, char *errbuf, int errcap) {
+int wd_fuse_mount(const wchar_t *letter, int port, const char *token, char *errbuf, int errcap) {
     ensure_locks();
     if (errbuf && errcap > 0) errbuf[0] = 0;
+    if (!token || !token[0]) {
+        if (errbuf) _snprintf(errbuf, (size_t)errcap - 1, "Missing local server token");
+        return -1;
+    }
+    _snprintf(g_token, sizeof(g_token) - 1, "%s", token);
     if (g_mounted) {
         if (errbuf) _snprintf(errbuf, (size_t)errcap - 1, "A direct drive is already mounted");
         return -1;

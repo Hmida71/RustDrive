@@ -441,6 +441,9 @@ async fn handle_get(
         write_response(s, 403, reason(403), &[("Content-Type", "text/plain".to_string())], b"Encrypted file: the encryption password is missing on this PC", keep_alive).await?;
         return Ok(keep_alive);
     }
+    if parts.iter().any(|p| p.cx.is_some() && p.mac.is_none()) {
+        note_legacy_encrypted(shared, path);
+    }
 
     // Range parsing
     let mut start: u64 = 0;
@@ -527,11 +530,18 @@ async fn stream_range(stream: &mut TcpStream, shared: &Arc<Shared>, parts: &[Par
         if part.size > 0 && part_end >= start && part_start <= end {
             let local_s = start.max(part_start) - part_start;
             let local_e = end.min(part_end) - part_start;
+            // A part with an HMAC is always fetched whole and verified before any
+            // plaintext is served. Legacy CTR-only parts still stream by range.
+            let (req_start, req_end) = if part.mac.is_some() {
+                (0u64, part.size.saturating_sub(1))
+            } else {
+                (local_s, local_e)
+            };
             let (tx, rx) = oneshot::channel();
             let _ = shared.cmd_tx.send(Command::FetchRange {
                 part: part.clone(),
-                start: local_s,
-                end: local_e,
+                start: req_start,
+                end: req_end,
                 reply: tx,
             });
             let fetched = match rx.await {
@@ -978,6 +988,49 @@ pub async fn serve(shared: Arc<Shared>) {
     }
 }
 
+fn request_authorized(headers: &HashMap<String, String>, token: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    if let Some(v) = headers.get("x-rustdrive-token") {
+        if v.trim() == token {
+            return true;
+        }
+    }
+    if let Some(v) = headers.get("authorization") {
+        let v = v.trim();
+        if v.len() > 7 && v[..7].eq_ignore_ascii_case("Bearer ") && v[7..].trim() == token {
+            return true;
+        }
+    }
+    false
+}
+
+fn host_is_loopback(headers: &HashMap<String, String>) -> bool {
+    match headers.get("host") {
+        None => true,
+        Some(h) => {
+            let h = h.trim().to_ascii_lowercase();
+            let name = h.split(':').next().unwrap_or("");
+            name == "127.0.0.1" || name == "localhost" || name == "[::1]"
+        }
+    }
+}
+
+fn note_legacy_encrypted(shared: &Arc<Shared>, path: &str) {
+    use std::collections::HashSet;
+    use std::sync::OnceLock;
+    static WARNED: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::new();
+    let set = WARNED.get_or_init(|| std::sync::Mutex::new(HashSet::new()));
+    if let Ok(mut s) = set.lock() {
+        if s.insert(path.to_string()) {
+            shared.log(format!(
+                "Warning: {path} is a legacy encrypted file without integrity data. It can be read, but tampering cannot be detected."
+            ));
+        }
+    }
+}
+
 async fn handle_conn_with_range(stream: TcpStream, shared: Arc<Shared>) {
     let _ = stream.set_nodelay(true);
     let mut reader = BufReader::new(stream);
@@ -1013,6 +1066,19 @@ async fn handle_conn_with_range(stream: TcpStream, shared: Arc<Shared>) {
                 let v = h[idx + 1..].trim().to_string();
                 headers.entry(k).or_insert(v);
             }
+        }
+        if !request_authorized(&headers, &shared.token) || !host_is_loopback(&headers) {
+            let s = reader.get_mut();
+            let _ = write_response(
+                s,
+                401,
+                reason(401),
+                &[("WWW-Authenticate", "Bearer".to_string()), ("Content-Length", "0".to_string())],
+                b"",
+                false,
+            )
+            .await;
+            return;
         }
         let conn_hdr = headers.get("connection").map(|v| v.to_ascii_lowercase()).unwrap_or_default();
         let keep_alive = if http_10 {
@@ -1310,6 +1376,7 @@ mod tests {
             chats: Mutex::new(Vec::new()),
             port: AtomicU16::new(0),
             mounting: AtomicBool::new(false),
+            token: "test-token".into(),
             cmd_tx: tx,
         });
 
@@ -1339,7 +1406,7 @@ mod tests {
 
         let mut stream = TcpStream::connect(addr).await.unwrap();
         // 1. MKCOL on keep-alive connection
-        stream.write_all(b"MKCOL /site HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+        stream.write_all(b"MKCOL /site HTTP/1.1\r\nHost: 127.0.0.1\r\nX-RustDrive-Token: test-token\r\nContent-Length: 0\r\n\r\n").await.unwrap();
         let mut buf = vec![0u8; 4096];
         let n = stream.read(&mut buf).await.unwrap();
         let resp1 = String::from_utf8_lossy(&buf[..n]);
@@ -1349,7 +1416,7 @@ mod tests {
         // 2. PUT with Expect: 100-continue on the SAME TCP connection
         let payload = b"body { color: #8db8ff; }";
         let req2 = format!(
-            "PUT /site/styles.css HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: {}\r\n\r\n",
+            "PUT /site/styles.css HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer test-token\r\nExpect: 100-continue\r\nContent-Length: {}\r\n\r\n",
             payload.len()
         );
         stream.write_all(req2.as_bytes()).await.unwrap();
@@ -1363,7 +1430,7 @@ mod tests {
         assert!(resp2.contains("ETag: "), "{resp2}");
 
         // 3. PROPFIND on the SAME TCP connection (verify folder + file exist)
-        stream.write_all(b"PROPFIND /site HTTP/1.1\r\nHost: 127.0.0.1\r\nDepth: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        stream.write_all(b"PROPFIND /site HTTP/1.1\r\nHost: 127.0.0.1\r\nX-RustDrive-Token: test-token\r\nDepth: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
         let mut all = Vec::new();
         loop {
             let n = stream.read(&mut buf).await.unwrap();
@@ -1379,5 +1446,23 @@ mod tests {
         srv.abort();
         worker.abort();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loopback_auth_headers() {
+        let mut h = HashMap::new();
+        assert!(!request_authorized(&h, "tok"));
+        h.insert("x-rustdrive-token".into(), "tok".into());
+        assert!(request_authorized(&h, "tok"));
+        assert!(!request_authorized(&h, "other"));
+        let mut h2 = HashMap::new();
+        h2.insert("authorization".into(), "Bearer tok".into());
+        assert!(request_authorized(&h2, "tok"));
+        assert!(host_is_loopback(&h2));
+        assert!(!host_is_loopback(&{
+            let mut h3 = HashMap::new();
+            h3.insert("host".into(), "evil.example:8080".into());
+            h3
+        }));
     }
 }

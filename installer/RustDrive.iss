@@ -4,7 +4,7 @@
 ; Input files come from ..\build-out (made by build.ps1).
 
 #define AppName "RustDrive"
-#define AppVersion "0.2.0"
+#define AppVersion "0.3.0"
 #define AppPublisher "RustDrive"
 #define AppURL "https://rustdriveapp.github.io/"
 #define AppExe "RustDrive.exe"
@@ -17,11 +17,11 @@ AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
 AppUpdatesURL={#AppURL}
-VersionInfoVersion=0.2.0.0
+VersionInfoVersion=0.3.0.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Installer
 VersionInfoProductName={#AppName}
-VersionInfoProductVersion=0.2.0.0
+VersionInfoProductVersion=0.3.0.0
 VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}

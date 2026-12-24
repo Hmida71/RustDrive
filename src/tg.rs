@@ -2752,14 +2752,76 @@ async fn upload_file_ctx(
 
     let msg = send_document_with_retry(client, peer, uploaded, caption).await?;
 
+    // Encrypt-then-MAC: hash the ciphertext in sequential order so tampering in
+    // Telegram can be detected when the file is read back.
+    let mac = match (&key, &cx) {
+        (Some(k), Some(iv)) => {
+            let k = *k;
+            let iv = iv.clone();
+            let out = match src {
+                UploadSource::Bytes(b) => plain_mac_bytes(&k, &iv, b),
+                UploadSource::File(p) => {
+                    let p = p.clone();
+                    tokio::task::spawn_blocking(move || plain_mac_file(&k, &iv, size, &p))
+                        .await
+                        .map_err(|e| format!("integrity task failed: {e}"))?
+                }
+                UploadSource::Live { path, .. } => {
+                    let p = path.clone();
+                    tokio::task::spawn_blocking(move || plain_mac_file(&k, &iv, size, &p))
+                        .await
+                        .map_err(|e| format!("integrity task failed: {e}"))?
+                }
+            };
+            Some(out?)
+        }
+        _ => None,
+    };
+
     Ok(Part {
         msg_id: msg.id(),
         size,
         dono: chat_ref.as_ref().map(|_| true),
         chat: chat_ref,
         cx,
+        mac,
         thumb: None,
     })
+}
+
+fn plain_mac_bytes(key: &Key, iv: &str, data: &[u8]) -> Result<String, String> {
+    let mut mac = crypto::PartMac::new(key, iv, data.len() as u64)?;
+    let mut buf = vec![0u8; 512 * 1024];
+    let mut off = 0usize;
+    while off < data.len() {
+        let n = (data.len() - off).min(buf.len());
+        buf[..n].copy_from_slice(&data[off..off + n]);
+        crypto::apply_ctr(key, iv, off as u64, &mut buf[..n])?;
+        mac.update(&buf[..n]);
+        off += n;
+    }
+    Ok(mac.finalize())
+}
+
+fn plain_mac_file(key: &Key, iv: &str, size: u64, path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|e| format!("open error while hashing: {e}"))?;
+    let mut mac = crypto::PartMac::new(key, iv, size)?;
+    let mut buf = vec![0u8; 512 * 1024];
+    let mut off = 0u64;
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("read error while hashing: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        crypto::apply_ctr(key, iv, off, &mut buf[..n])?;
+        mac.update(&buf[..n]);
+        off += n as u64;
+    }
+    if off != size {
+        return Err("file changed while computing its integrity tag".into());
+    }
+    Ok(mac.finalize())
 }
 
 async fn part_media_ctx(ctx: &TransferCtx, client: &Client, part: &Part) -> Result<Media, String> {
@@ -2852,6 +2914,45 @@ async fn fetch_part_ctx(ctx: &TransferCtx, client: &Client, part: &Part) -> Resu
     if let Err(e) = dl {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Err(e);
+    }
+    // Verify the HMAC of a newly encrypted part before caching or serving it.
+    if let (Some(iv), Some(expected)) = (&part.cx, &part.mac) {
+        let Some(k) = ctx.shared.key() else {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err("Encrypted file: the encryption key is missing on this PC".into());
+        };
+        let verify = {
+            let iv = iv.clone();
+            let expected = expected.clone();
+            let tmp2 = tmp.clone();
+            let size = part.size;
+            tokio::task::spawn_blocking(move || -> Result<(), String> {
+                use std::io::Read;
+                let mut mac = crypto::PartMac::new(&k, &iv, size)?;
+                let mut f = std::fs::File::open(&tmp2).map_err(|e| format!("verify open error: {e}"))?;
+                let mut buf = vec![0u8; 512 * 1024];
+                let mut off = 0u64;
+                loop {
+                    let n = f.read(&mut buf).map_err(|e| format!("verify read error: {e}"))?;
+                    if n == 0 {
+                        break;
+                    }
+                    mac.update(&buf[..n]);
+                    off += n as u64;
+                }
+                if off != size || mac.finalize() != expected {
+                    return Err("Integrity check failed: the encrypted file was modified".to_string());
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|e| format!("verify task failed: {e}"))?
+        };
+        if let Err(e) = verify {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            ctx.shared.log(format!("Integrity check failed for part {}: {e}", part.msg_id));
+            return Err(e);
+        }
     }
     tokio::fs::rename(&tmp, &cache).await.map_err(|e| format!("cache rename error: {e}"))?;
     let _ = trim_cache_ctx(ctx, &cache).await;
@@ -3219,6 +3320,7 @@ async fn import_chats_ctx(ctx: &TransferCtx, client: &Client) -> usize {
                         chat: Some(chat.clone()),
                         dono: None,
                         cx: None,
+                        mac: None,
                         thumb: None,
                     };
                     match idx.put_file(&p, size, vec![part], mtime) {
@@ -3429,6 +3531,7 @@ async fn folders_cycle_ctx(ctx: &TransferCtx, client: &Client) {
                     chat: Some(chat.clone()),
                     dono: Some(true),
                     cx: None,
+                    mac: None,
                     thumb: None,
                 };
                 idx.put_file(&p, size, vec![part], mtime).is_ok()

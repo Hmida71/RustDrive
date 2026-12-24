@@ -58,6 +58,7 @@ impl ChatRef {
     pub fn channel(id: &str, hash: &str) -> Self {
         ChatRef { kind: "channel".into(), id: Some(id.into()), hash: Some(hash.into()) }
     }
+    #[allow(dead_code)]
     pub fn self_chat() -> Self {
         ChatRef { kind: "self".into(), id: None, hash: None }
     }
@@ -75,6 +76,9 @@ pub struct Part {
     pub dono: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cx: Option<String>,
+    /// HMAC-SHA256 (base64) over the encrypted part's ciphertext (v2 files).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb: Option<Value>,
 }
@@ -126,6 +130,7 @@ impl Node {
 pub enum IdxErr {
     NotFound,
     Exists,
+    #[allow(dead_code)]
     Conflict,
     NotDir,
     IsDir,

@@ -102,4 +102,24 @@ if (Test-Path (Join-Path $root "site")) {
     Compress-Archive -Path $portable -DestinationPath $z
     Write-Host "Website downloads updated: $siteDown"
 }
+# Release checksums (SHA-256) so downloads can be verified.
+$setup = Join-Path $dist "RustDrive-Setup.exe"
+$zip = Join-Path $root "site\download\RustDrive-Portable.zip"
+$sums = @()
+if (Test-Path $setup) {
+    $h = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+    $sums += "$h *RustDrive-Setup.exe"
+}
+if (Test-Path $zip) {
+    $h = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+    $sums += "$h *RustDrive-Portable.zip"
+}
+if ($sums.Count -gt 0) {
+    $sumFile = Join-Path $dist "SHA256SUMS.txt"
+    [System.IO.File]::WriteAllText($sumFile, ($sums -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "Checksums: $sumFile"
+    if (Test-Path (Join-Path $root "site\download")) {
+        Copy-Item $sumFile (Join-Path $root "site\download\SHA256SUMS.txt") -Force
+    }
+}
 Write-Host "Done."

@@ -4,7 +4,7 @@
 //! "Direct upload" mode: our WinFsp FUSE file system (c/wd_fuse.c) -> also a real
 //! local disk letter, not a network share. Reads/writes are proxied to the local
 //! server; the copy stalls on Telegram backpressure and waits for the upload.
-//! If WinFsp is missing, direct mode falls back to the Windows WebDAV client.
+//! WinFsp is required for both modes; the app never silently maps a WebDAV network drive.
 use crate::app::Shared;
 use crate::native;
 use std::os::windows::process::CommandExt;
@@ -86,78 +86,9 @@ fn winfsp_installed() -> bool {
     crate::fuse_fs::available()
 }
 
-/// Largest value Windows accepts for the WebDAV client per-file limit (4 GB - 1).
-pub const WEBCLIENT_MAX_LIMIT: u32 = u32::MAX;
-
-/// Per-file limit of the Windows WebDAV client (HKLM ...\WebClient\Parameters),
-/// None when the value is absent or cannot be read.
-pub fn webclient_limit() -> Option<u32> {
-    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD};
-    let sub: Vec<u16> = "SYSTEM\\CurrentControlSet\\Services\\WebClient\\Parameters"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    let val: Vec<u16> = "FileSizeLimitInBytes".encode_utf16().chain(std::iter::once(0)).collect();
-    let mut data: u32 = 0;
-    let mut len: u32 = std::mem::size_of::<u32>() as u32;
-    let rc = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            sub.as_ptr(),
-            val.as_ptr(),
-            RRF_RT_REG_DWORD,
-            std::ptr::null_mut(),
-            &mut data as *mut u32 as *mut std::ffi::c_void,
-            &mut len,
-        )
-    };
-    if rc == 0 {
-        Some(data)
-    } else {
-        None
-    }
-}
-
-/// Direct upload streams through the Windows WebDAV client, which refuses files over
-/// its machine-wide size limit (50 MB by default). Only used when WinFsp is missing
-/// and direct mode has to fall back to the WebDAV client.
-fn check_webclient_limit(s: &Shared) {
-    if let Some(lim) = webclient_limit() {
-        if lim < WEBCLIENT_MAX_LIMIT {
-            s.log(format!(
-                "Direct upload uses the Windows WebDAV client. Windows reports a WebDAV file-size limit of {} MB on this PC; if copying a large file fails in direct mode, raise the limit in Settings or use disk cache mode for large files.",
-                lim / 1_000_000
-            ));
-        }
-    }
-}
-
-/// Ask Windows (UAC) to raise the WebDAV client file-size limit to 4 GB - 1.
-/// Returns true when the elevated reg.exe was started. A WebClient restart or
-/// Windows restart is needed for the new limit to take effect.
-pub fn raise_webclient_limit() -> bool {
-    let op: Vec<u16> = "runas".encode_utf16().chain(std::iter::once(0)).collect();
-    let file: Vec<u16> = "reg.exe".encode_utf16().chain(std::iter::once(0)).collect();
-    let params: Vec<u16> = "add \"HKLM\\SYSTEM\\CurrentControlSet\\Services\\WebClient\\Parameters\" /v FileSizeLimitInBytes /t REG_DWORD /d 4294967295 /f"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    let r = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            op.as_ptr(),
-            file.as_ptr(),
-            params.as_ptr(),
-            std::ptr::null(),
-            0,
-        )
-    };
-    r as isize > 32
-}
-
 /// Ask Windows (UAC) to install the bundled WinFsp MSI. Used when WinFsp is
 /// missing (portable build or a cancelled installer prompt) so direct mode can
-/// mount a real local disk instead of the WebDAV fallback.
+/// mount a real local disk; RustDrive never silently maps a WebDAV network drive.
 pub fn install_winfsp() -> bool {
     let mut cands: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -394,7 +325,10 @@ fn mount_rclone(s: &Shared, letter: char, port: u16, rclone: &Path) -> Result<()
     let conf = cache.join("rclone.conf");
     let _ = std::fs::write(
         &conf,
-        format!("[rustdrive]\ntype = webdav\nurl = {url}\nvendor = other\n"),
+        format!(
+            "[rustdrive]\ntype = webdav\nurl = {url}\nvendor = other\nbearer_token = {}\n",
+            s.token
+        ),
     );
     let conf_arg = format!("--config={}", conf.display());
     let tmp_arg = format!("--temp-dir={}", tmp.display());
@@ -520,7 +454,7 @@ fn mount_rclone(s: &Shared, letter: char, port: u16, rclone: &Path) -> Result<()
     }
 }
 
-/// True when the letter is held by an old WebDAV mapping of this app (net use fallback).
+/// True when the letter is held by an old WebDAV mapping left by an older RustDrive version.
 pub fn is_stale_webdav(letter: char) -> bool {
     if RCLONE_CHILD.lock().map(|g| g.is_some()).unwrap_or(false) {
         return false;
@@ -598,209 +532,73 @@ pub fn mount(s: &Shared, letter: char) -> Result<(), String> {
     let cache_mode = s.cfg.lock().unwrap().modo_envio == "cache";
 
     if cache_mode {
-        // Disk cache: rclone + WinFsp when available; the native Windows client
-        // is only the fallback.
-        if winfsp_installed() {
-            if let Some(rclone) = find_rclone() {
-                match mount_rclone(s, letter, port, &rclone) {
-                    Ok(()) => return Ok(()),
-                    Err(e) => {
-                        s.log(format!("Full mode (rclone) failed: {e}. Trying the native Windows WebDAV client."));
-                    }
-                }
-            } else {
-                s.log("rclone.exe not found next to the app. Using the native Windows WebDAV client.");
-            }
-        } else {
-            s.log("WinFsp not found. Using the native Windows WebDAV client. Install WinFsp for the full disk cache mode.");
+        if !winfsp_installed() {
+            return fail_mount(
+                s,
+                "WinFsp is not installed. Install WinFsp to mount the drive as a local disk.".to_string(),
+            );
         }
-    } else {
-        // Direct upload: never use rclone here. Its VFS cannot stream writes to a
-        // WebDAV remote: with cache off rclone refuses to truncate/seek new files
-        // (Explorer shows "The parameter is incorrect"), and with cache on it
-        // spools the whole file and uploads only after the copy closes (so the
-        // copy still runs at SSD speed).
-        // Preferred: our WinFsp FUSE file system. It is a real local disk in
-        // Explorer and streams each write to the local server while the copy
-        // runs, so the copy moves at Telegram speed and blocks until uploaded.
-        if winfsp_installed() {
-            s.log(format!("Direct upload: mounting {letter}: with WinFsp (local disk, streaming upload)..."));
-            match crate::fuse_fs::mount(letter, port) {
-                Ok(()) => {
-                    let start = Instant::now();
-                    while start.elapsed() < Duration::from_secs(10) {
-                        if native::drive_exists(letter) {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                    if native::drive_exists(letter) {
-                        {
-                            let mut u = s.ui.lock().unwrap();
-                            u.mounted = true;
-                            u.mount_letter = letter.to_string();
-                            u.mount_mode = "Direct upload (WinFsp local disk)".into();
-                            u.status = format!("Drive mounted at {letter}:");
-                            u.error.clear();
-                        }
-                        s.log(format!(
-                            "Drive mounted: {letter}: -> {url} (direct upload: WinFsp local disk, copy waits for Telegram)"
-                        ));
-                        return Ok(());
-                    }
-                    s.log(format!("Direct WinFsp mount timed out waiting for {letter}:. Stopping it and falling back to Windows WebDAV."));
-                    let _ = crate::fuse_fs::unmount();
-                    std::thread::sleep(Duration::from_millis(400));
-                }
-                Err(e) => {
-                    s.log(format!("Direct WinFsp mount failed: {e}. Falling back to Windows WebDAV mapping."));
-                }
-            }
-        } else {
-            s.log("WinFsp is not installed. Direct upload falls back to the Windows WebDAV client; install WinFsp for a real local disk.");
-        }
-        // Windows WebDAV fallback when WinFsp is unavailable.
-        let cache = s.dir.join("cache").join("rclone");
-        let (n, bytes) = pending_cache_info(&cache);
-        if n > 0 {
-            s.log(format!(
-                "Direct upload mode. {n} cached file(s) not in Telegram yet ({} MB) stay in the cache folder. Choose disk cache mode to send them.",
-                bytes / (1024 * 1024)
-            ));
-        }
-        check_webclient_limit(s);
-    }
-
-    let _ = native::start_service("WebClient");
-    let mut err = match map_net_use(s, letter, &url) {
-        Ok(()) => String::new(),
-        Err(first_err) => {
-            // Some systems need the UNC form of the loopback WebDAV share.
-            let unc = format!("\\\\127.0.0.1@{port}\\DavWWWRoot");
-            match map_net_use(s, letter, &unc) {
-                Ok(()) => String::new(),
-                Err(second_err) => {
-                    if second_err.is_empty() {
-                        first_err
-                    } else {
-                        second_err
-                    }
-                }
-            }
-        }
-    };
-    if !native::drive_exists(letter) {
-        // WebClient can still bring the letter up a moment after net.exe ends.
-        for _ in 0..50 {
-            if native::drive_exists(letter) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-    }
-    if native::drive_exists(letter) {
-        let mode_txt = if cache_mode {
-            "Native mode (Windows WebDAV, background upload)"
-        } else {
-            "Direct upload (Windows WebDAV)"
+        let Some(rclone) = find_rclone() else {
+            return fail_mount(
+                s,
+                "rclone.exe was not found next to RustDrive. Reinstall RustDrive to restore disk cache mode."
+                    .to_string(),
+            );
         };
-        {
-            let mut u = s.ui.lock().unwrap();
-            u.mounted = true;
-            u.mount_letter = letter.to_string();
-            u.mount_mode = mode_txt.into();
-            u.status = format!("Drive mounted at {letter}:");
-            u.error.clear();
-        }
-        s.log(format!(
-            "Drive mounted: {letter}: -> {url} ({})",
-            if cache_mode {
-                "native mode: Windows WebDAV, upload in background"
-            } else {
-                "direct upload: Windows WebDAV, copy waits for Telegram"
-            }
-        ));
-        Ok(())
-    } else {
-        if err.is_empty() {
-            err = "Windows WebClient timed out mapping the drive".to_string();
-        }
-        {
-            let mut u = s.ui.lock().unwrap();
-            u.mounted = false;
-            u.error = format!("Mount failed: {err}");
-            u.status = format!("Could not mount {letter}:");
-        }
-        s.log(format!(
-            "Mount failed for {letter}: ({err}). Make sure the WebClient service is running and that the letter is free."
-        ));
-        Err(err)
+        return match mount_rclone(s, letter, port, &rclone) {
+            Ok(()) => Ok(()),
+            Err(e) => fail_mount(s, format!("Full mode (rclone) failed: {e}")),
+        };
     }
-}
 
-/// Map the local WebDAV server with the Windows WebDAV client (net use).
-/// Waits until the drive letter really exists: WebClient sometimes finishes after net.exe exits.
-fn map_net_use(s: &Shared, letter: char, target: &str) -> Result<(), String> {
-    s.log(format!("Native mode: net use {letter}: {target} /persistent:no"));
-    let mut cmd = Command::new("net");
-    cmd.args(["use", &format!("{letter}:"), target, "/persistent:no"]);
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let mut child = cmd.spawn().map_err(|e| format!("Could not start net use: {e}"))?;
-    let start = Instant::now();
-    let mut exit_code: Option<i32> = None;
-    loop {
-        if native::drive_exists(letter) {
-            // Let net.exe finish cleanly, but do not wait forever for it.
-            for _ in 0..20 {
-                match child.try_wait() {
-                    Ok(Some(_)) => return Ok(()),
-                    _ => {}
-                }
-                if !native::drive_exists(letter) {
+    // Direct upload: WinFsp FUSE local disk only. Never silently fall back to the
+    // Windows WebDAV client: it shows up as a network location and has size limits.
+    if !winfsp_installed() {
+        return fail_mount(
+            s,
+            "WinFsp is not installed. Install WinFsp to mount the drive as a real local disk.".to_string(),
+        );
+    }
+    s.log(format!("Direct upload: mounting {letter}: with WinFsp (local disk, streaming upload)..."));
+    match crate::fuse_fs::mount(letter, port, &s.token) {
+        Ok(()) => {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(10) {
+                if native::drive_exists(letter) {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            let _ = child.kill();
-            let _ = child.wait();
-            return if native::drive_exists(letter) {
+            if native::drive_exists(letter) {
+                {
+                    let mut u = s.ui.lock().unwrap();
+                    u.mounted = true;
+                    u.mount_letter = letter.to_string();
+                    u.mount_mode = "Direct upload (WinFsp local disk)".into();
+                    u.status = format!("Drive mounted at {letter}:");
+                    u.error.clear();
+                }
+                s.log(format!(
+                    "Drive mounted: {letter}: -> {url} (direct upload: WinFsp local disk, copy waits for Telegram)"
+                ));
                 Ok(())
             } else {
-                Err("The drive letter appeared and then disappeared".into())
-            };
-        }
-        match child.try_wait() {
-            Ok(Some(st)) => {
-                exit_code = st.code();
-                break;
+                let _ = crate::fuse_fs::unmount();
+                fail_mount(s, format!("Direct WinFsp mount timed out waiting for {letter}:"))
             }
-            _ => {}
         }
-        if start.elapsed() > Duration::from_secs(25) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Windows WebClient timed out mapping the drive".into());
-        }
-        std::thread::sleep(Duration::from_millis(200));
+        Err(e) => fail_mount(s, format!("Direct WinFsp mount failed: {e}")),
     }
-    let out = child
-        .wait_with_output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
-        .unwrap_or_default();
-    if native::drive_exists(letter) {
-        return Ok(());
+}
+
+fn fail_mount(s: &Shared, msg: String) -> Result<(), String> {
+    s.log(format!("Mount failed: {msg}"));
+    if let Ok(mut u) = s.ui.lock() {
+        u.mounted = false;
+        u.error = msg.clone();
+        u.status = "Mount failed".into();
     }
-    let text = out.trim().replace(['\r', '\n'], " ");
-    s.log(format!("Native mode: net use ended with code {:?}: {text}", exit_code));
-    if text.is_empty() {
-        Err(match exit_code {
-            Some(c) => format!("net use failed (code {c})"),
-            None => "net use failed".to_string(),
-        })
-    } else {
-        Err(text)
-    }
+    Err(msg)
 }
 
 pub fn unmount(s: &Shared, letter: char) {

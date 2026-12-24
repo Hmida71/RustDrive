@@ -160,6 +160,8 @@ pub struct Shared {
     pub chats: Mutex<Vec<ChatRow>>,
     pub port: AtomicU16,
     pub mounting: AtomicBool,
+    /// Random per-run secret required by the loopback WebDAV server.
+    pub token: String,
     pub cmd_tx: mpsc::UnboundedSender<Command>,
 }
 
@@ -172,10 +174,18 @@ impl Shared {
                 l.pop_front();
             }
         }
+        let log_path = self.dir.join("logs").join("activity.log");
+        if let Ok(m) = std::fs::metadata(&log_path) {
+            if m.len() > 2 * 1024 * 1024 {
+                let old = self.dir.join("logs").join("activity.log.1");
+                let _ = std::fs::remove_file(&old);
+                let _ = std::fs::rename(&log_path, &old);
+            }
+        }
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.dir.join("logs").join("activity.log"))
+            .open(&log_path)
         {
             use std::io::Write;
             let _ = writeln!(f, "{line}");

@@ -7,7 +7,6 @@ extern "C" {
     fn wd_dpapi_protect(inp: *const u8, in_len: i32, out: *mut *mut u8, out_len: *mut i32) -> i32;
     fn wd_dpapi_unprotect(inp: *const u8, in_len: i32, out: *mut *mut u8, out_len: *mut i32) -> i32;
     fn wd_free(p: *mut u8);
-    fn wd_start_service(name: *const u16) -> i32;
     fn wd_run_hidden(cmdline: *const u16, out: *mut u8, out_cap: i32) -> i32;
     fn wd_drive_exists(letter: u16) -> i32;
 }
@@ -57,12 +56,6 @@ pub fn write_protected(path: &Path, data: &[u8]) -> std::io::Result<()> {
 pub fn read_protected(path: &Path) -> Option<Vec<u8>> {
     let raw = std::fs::read(path).ok()?;
     dpapi_unprotect(&raw)
-}
-
-/// Start a Windows service (e.g. "WebClient"). Returns true when running.
-pub fn start_service(name: &str) -> bool {
-    let w = wide(name);
-    unsafe { wd_start_service(w.as_ptr()) != 0 }
 }
 
 /// Run a command line hidden, returning (exit_code, combined output).

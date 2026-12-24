@@ -206,7 +206,7 @@
               </span>
               <h3>Encryption when you want it</h3>
             </div>
-            <p>Choose a password and RustDrive encrypts every new file with AES-256-CTR before it leaves your PC. The key is wrapped with your password and never sent to Telegram.</p>
+            <p>Choose a password and RustDrive encrypts every new file with AES-256-CTR before it leaves your PC. New encrypted uploads also carry an HMAC-SHA256 verified on read, so tampering is detected. The key is wrapped with your password and never sent to Telegram.</p>
             <div class="chip-row" aria-hidden="true">
               <span>AES-256</span>
               <span>CTR mode</span>
@@ -303,7 +303,7 @@
             <p class="eyebrow"><b>03</b> Download</p>
             <h2>Get <span class="accent">RustDrive</span>.</h2>
           </div>
-          <p>Version 0.2.0 for 64-bit Windows 10 and 11. Free to use. Also on <a href="https://github.com/RustDriveApp/RustDrive/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>.</p>
+          <p>Version 0.3.0 for 64-bit Windows 10 and 11. Free to use. Also on <a href="https://github.com/RustDriveApp/RustDrive/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>. Verify downloads with <a href="https://github.com/RustDriveApp/RustDrive/releases/download/v0.3.0/SHA256SUMS.txt" target="_blank" rel="noopener">SHA256SUMS.txt</a>.</p>
         </div>
 
         <div class="download-grid">
@@ -406,7 +406,7 @@
             </button>
             <div class="faq-a" id="faq-4" role="region" aria-labelledby="faq-q-4">
               <div class="faq-a-inner">
-                <p>Turn it on from the Encryption page with a password of at least 6 characters. Every new file is encrypted with AES-256-CTR before upload. The password is never stored or sent. If you lose it, encrypted files cannot be recovered.</p>
+                <p>Turn it on from the Encryption page with a password of at least 6 characters. Every new file is encrypted with AES-256-CTR before upload and carries an HMAC-SHA256 integrity tag that is verified on read. The password is never stored or sent. If you lose it, encrypted files cannot be recovered.</p>
               </div>
             </div>
           </div>
@@ -430,7 +430,7 @@
             </button>
             <div class="faq-a" id="faq-6" role="region" aria-labelledby="faq-q-6">
               <div class="faq-a-inner">
-                <p>No. RustDrive bundles WinFsp + rclone for a real local disk and full disk-cache mode, and falls back to the WebDAV client built into Windows automatically if WinFsp is not installed.</p>
+                <p>No. RustDrive bundles WinFsp + rclone for a real local disk and full disk-cache mode. The installer installs WinFsp automatically, and if it is missing the app shows an Install WinFsp button instead of silently mapping a network drive.</p>
               </div>
             </div>
           </div>
