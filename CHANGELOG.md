@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.4.0 — 2026-12-26
+
+### Languages
+- Added interface languages: English (default), French, Arabic, Spanish,
+  Chinese, Korean and Japanese.
+- Pick the language in **Settings → Language**. The choice is saved in
+  `config.json` (`"language": "en"` by default) and applies immediately to the
+  window, notices, status messages and tray menu.
+- Status messages and errors from the background worker are translated when
+  shown; unknown text falls back to English.
+- CJK and Arabic text is rendered with the system fonts already available on
+  Windows. Arabic is shown right-to-left at the text level; full right-to-left
+  layout mirroring is not implemented yet.
+
 ## v0.3.0 — 2026-12-24
 
 ### Security

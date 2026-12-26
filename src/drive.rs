@@ -410,7 +410,7 @@ fn mount_rclone(s: &Shared, letter: char, port: u16, rclone: &Path) -> Result<()
                 u.mounted = true;
                 u.mount_letter = letter.to_string();
                 u.mount_mode = "Full mode (rclone + WinFsp, disk cache)".into();
-                u.status = format!("Drive mounted at {letter}:");
+                u.status = s.tf("Drive mounted at {0}:", &[&letter.to_string()]);
                 u.error.clear();
             }
             s.log(format!(
@@ -520,13 +520,13 @@ pub fn mount(s: &Shared, letter: char) -> Result<(), String> {
         let mut u = s.ui.lock().unwrap();
         u.mounted = false;
         u.error = msg.clone();
-        u.status = format!("Drive {letter}: is in use");
+        u.status = s.tf("Drive {0}: is in use", &[&letter.to_string()]);
         return Err(msg);
     }
     {
         let mut u = s.ui.lock().unwrap();
         u.error.clear();
-        u.status = format!("Mounting {letter}: ...");
+        u.status = s.tf("Mounting {0}: ...", &[&letter.to_string()]);
     }
     let url = format!("http://127.0.0.1:{port}/");
     let cache_mode = s.cfg.lock().unwrap().modo_envio == "cache";
@@ -575,7 +575,7 @@ pub fn mount(s: &Shared, letter: char) -> Result<(), String> {
                     u.mounted = true;
                     u.mount_letter = letter.to_string();
                     u.mount_mode = "Direct upload (WinFsp local disk)".into();
-                    u.status = format!("Drive mounted at {letter}:");
+                    u.status = s.tf("Drive mounted at {0}:", &[&letter.to_string()]);
                     u.error.clear();
                 }
                 s.log(format!(
@@ -596,7 +596,7 @@ fn fail_mount(s: &Shared, msg: String) -> Result<(), String> {
     if let Ok(mut u) = s.ui.lock() {
         u.mounted = false;
         u.error = msg.clone();
-        u.status = "Mount failed".into();
+        u.status = s.t("Mount failed").into();
     }
     Err(msg)
 }
@@ -628,10 +628,10 @@ pub fn unmount(s: &Shared, letter: char) {
         let mut u = s.ui.lock().unwrap();
         u.mounted = still;
         if still {
-            u.error = format!("Could not release drive {letter}: (it may be in use).");
+            u.error = s.tf("Could not release drive {0}: (it may be in use).", &[&letter.to_string()]);
         } else {
             u.mount_mode.clear();
-            u.status = format!("Drive {letter}: unmounted");
+            u.status = s.tf("Drive {0}: unmounted", &[&letter.to_string()]);
             u.error.clear();
         }
     }

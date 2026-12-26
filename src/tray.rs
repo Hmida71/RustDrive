@@ -54,19 +54,20 @@ unsafe fn show_menu(hwnd: HWND) {
         let t = w(text);
         AppendMenuW(menu, MF_STRING, id as usize, t.as_ptr());
     };
-    add("Open RustDrive", TRAY_SHOW);
+    let lang = s.lang();
+    add(crate::i18n::tr(lang, "Open RustDrive"), TRAY_SHOW);
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     let (mounted, mletter) = {
         let u = s.ui.lock().unwrap();
         (u.mounted, u.mount_letter.clone())
     };
     if mounted {
-        add(&format!("Unmount {mletter}:"), TRAY_UNMOUNT);
+        add(&crate::i18n::fmt(lang, "Unmount {0}:", &[&mletter]), TRAY_UNMOUNT);
     } else {
-        add("Mount drive", TRAY_MOUNT);
+        add(crate::i18n::tr(lang, "Mount drive"), TRAY_MOUNT);
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-    add("Quit", TRAY_QUIT);
+    add(crate::i18n::tr(lang, "Quit"), TRAY_QUIT);
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
     SetForegroundWindow(hwnd);
@@ -218,15 +219,17 @@ pub fn spawn(shared: Arc<Shared>) -> Tray {
                 if TRAY_HWND.load(Ordering::SeqCst) == 0 {
                     break;
                 }
+                let lang = shared.lang();
                 let tip = {
                     let ui = shared.ui.lock().unwrap();
                     if ui.mounted {
-                        format!("RustDrive · {}: mounted", ui.mount_letter)
+                        crate::i18n::fmt(lang, "RustDrive · {0}: mounted", &[&ui.mount_letter])
                     } else if ui.logged_in {
-                        let st: String = ui.status.chars().take(60).collect();
+                        let full = crate::i18n::dyn_tr(lang, &ui.status);
+                        let st: String = full.chars().take(60).collect();
                         format!("RustDrive · {st}")
                     } else {
-                        "RustDrive · not signed in".to_string()
+                        crate::i18n::tr(lang, "RustDrive · not signed in").to_string()
                     }
                 };
                 if tip != last_tip {

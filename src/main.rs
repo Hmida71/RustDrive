@@ -8,6 +8,7 @@ mod config;
 mod crypto;
 mod drive;
 mod fuse_fs;
+mod i18n;
 mod index;
 mod logo;
 mod native;
@@ -63,10 +64,11 @@ fn main() {
     let has_session = config::has_session(&dir);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Command>();
 
+    let lang = i18n::Lang::from_code(&cfg.language);
     let initial_status = if has_session && cfg.api_id.is_some() {
-        "Connecting to Telegram...".to_string()
+        i18n::tr(lang, "Connecting to Telegram...").to_string()
     } else {
-        "Sign in with Telegram to continue".to_string()
+        i18n::tr(lang, "Sign in with Telegram to continue").to_string()
     };
 
     let shared = Arc::new(Shared {

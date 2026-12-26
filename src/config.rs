@@ -43,6 +43,9 @@ pub struct Config {
     /// On: each drive folder maps to a private Telegram channel. Off: everything goes to the main channel.
     #[serde(default)]
     pub folder_channels: bool,
+    /// Interface language code: en (default), fr, ar, es, zh, ko, ja.
+    #[serde(default = "def_lang")]
+    pub language: String,
 }
 
 fn def_letter() -> String {
@@ -59,6 +62,9 @@ fn def_modo() -> String {
 }
 fn def_sync_interval() -> u32 {
     15
+}
+fn def_lang() -> String {
+    "en".into()
 }
 
 impl Default for Config {
@@ -78,6 +84,7 @@ impl Default for Config {
             sync_auto: true,
             sync_interval_min: 15,
             folder_channels: false,
+            language: def_lang(),
         }
     }
 }

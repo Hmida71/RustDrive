@@ -2,6 +2,7 @@
 //! (Ctrl+V paste, selection, password masking) and a crisp QR code image.
 use crate::app::{Command, Shared};
 use crate::drive;
+use crate::i18n;
 use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, RichText, Stroke, Vec2};
 use std::sync::Arc;
 use std::time::Duration;
@@ -180,6 +181,10 @@ impl App {
         }
     }
 
+    fn lang(&self) -> i18n::Lang {
+        self.shared.lang()
+    }
+
     fn info(&mut self, msg: impl Into<String>) {
         self.notice = Some(Notice { text: msg.into(), error: false });
         self.notice_at = std::time::Instant::now();
@@ -253,22 +258,23 @@ impl App {
         let digits_ok = id_txt.len() >= 5 && id_txt.len() <= 12 && id_txt.chars().all(|c| c.is_ascii_digit());
         let hash_ok = hash.len() == 32 && hash.chars().all(|c| c.is_ascii_hexdigit());
         let api_id = id_txt.parse::<i64>().ok();
+        let l = self.lang();
         if !digits_ok || !hash_ok || api_id.map(|v| v <= 0).unwrap_or(true) {
-            self.warn("Enter a valid API ID (5 to 12 digits) and API Hash (32 hexadecimal characters) from my.telegram.org.");
+            self.warn(i18n::tr(l, "Enter a valid API ID (5 to 12 digits) and API Hash (32 hexadecimal characters) from my.telegram.org."));
             return;
         }
         self.api_hash = hash.clone();
         let _ = self.shared.cmd_tx.send(Command::SetApi { id: api_id.unwrap(), hash });
-        self.shared.set_status("Connecting to Telegram...");
+        self.shared.set_status(i18n::tr(l, "Connecting to Telegram..."));
         self.shared.ui.lock().unwrap().error.clear();
         self.notice = None;
-        self.info("API saved. Now press Sign in with QR, or send a login code to your phone.");
+        self.info(i18n::tr(l, "API saved. Now press Sign in with QR, or send a login code to your phone."));
     }
 
     fn send_code(&mut self) {
         let phone = self.phone.trim().to_string();
         if phone.is_empty() {
-            self.warn("Enter your phone number in international format, for example +213555123456.");
+            self.warn(i18n::tr(self.lang(), "Enter your phone number in international format, for example +213555123456."));
             return;
         }
         let _ = self.shared.cmd_tx.send(Command::SendCode { phone });
@@ -278,7 +284,7 @@ impl App {
     fn submit_code(&mut self) {
         let code = self.code.trim().to_string();
         if code.is_empty() {
-            self.warn("Type the login code from your Telegram app first.");
+            self.warn(i18n::tr(self.lang(), "Type the login code from your Telegram app first."));
             return;
         }
         let _ = self.shared.cmd_tx.send(Command::SubmitCode { code });
@@ -289,7 +295,7 @@ impl App {
     fn submit_password(&mut self) {
         let pw = self.password.clone();
         if pw.is_empty() {
-            self.warn("Type your Telegram two-step password first.");
+            self.warn(i18n::tr(self.lang(), "Type your Telegram two-step password first."));
             return;
         }
         let _ = self.shared.cmd_tx.send(Command::SubmitPassword { password: pw });
@@ -298,36 +304,37 @@ impl App {
     }
 
     fn encrypt_action(&mut self) {
+        let l = self.lang();
         let cifrar = self.shared.cfg.lock().unwrap().cifrar;
         let has_key = self.shared.key().is_some();
         if cifrar && has_key {
-            self.info("Encryption is already active and unlocked on this PC. New uploads are encrypted with AES-256-CTR.");
+            self.info(i18n::tr(l, "Encryption is already active and unlocked on this PC. New uploads are encrypted with AES-256-CTR."));
             return;
         }
         let pw = self.enc_pw.clone();
         if !cifrar {
             if pw.chars().count() < 6 {
-                self.warn("Choose an encryption password of at least 6 characters. Do not lose it: without it, encrypted files cannot be recovered.");
+                self.warn(i18n::tr(l, "Choose an encryption password of at least 6 characters. Do not lose it: without it, encrypted files cannot be recovered."));
                 return;
             }
             match self.shared.enable_encryption(&pw) {
                 Ok(()) => {
                     self.enc_pw.clear();
-                    self.info("Encryption enabled. New uploads are encrypted. Keep your password safe.");
+                    self.info(i18n::tr(l, "Encryption enabled. New uploads are encrypted. Keep your password safe."));
                 }
-                Err(e) => self.warn(e),
+                Err(e) => self.warn(i18n::dyn_tr(l, &e)),
             }
         } else {
             if pw.is_empty() {
-                self.warn("Enter the encryption password of this drive, then press Unlock.");
+                self.warn(i18n::tr(l, "Enter the encryption password of this drive, then press Unlock."));
                 return;
             }
             match self.shared.unlock_encryption(&pw) {
                 Ok(()) => {
                     self.enc_pw.clear();
-                    self.info("Encryption key unlocked on this PC.");
+                    self.info(i18n::tr(l, "Encryption key unlocked on this PC."));
                 }
-                Err(e) => self.warn(e),
+                Err(e) => self.warn(i18n::dyn_tr(l, &e)),
             }
         }
     }
@@ -420,7 +427,7 @@ impl eframe::App for App {
                         let mut u = self.shared.ui.lock().unwrap();
                         u.mounted = false;
                         u.mount_mode.clear();
-                        u.status = format!("Drive {ch}: disconnected");
+                        u.status = i18n::fmt(self.lang(), "Drive {0}: disconnected", &[&ch.to_string()]);
                     }
                 }
             }
@@ -757,6 +764,7 @@ fn heading(ui: &mut egui::Ui, title: &str, subtitle: &str) {
 // ---------- pages ----------
 impl App {
     fn draw_sidebar(&mut self, ui: &mut egui::Ui) {
+        let l = self.lang();
         egui::Panel::left("sidebar")
             .resizable(false)
             .exact_size(214.0)
@@ -770,16 +778,16 @@ impl App {
                     ui.add_space(2.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new("RustDrive").strong().size(15.0).color(TEXT));
-                        ui.label(RichText::new("Telegram Drive").size(11.0).color(MUTED));
+                        ui.label(RichText::new(i18n::tr(l, "Telegram Drive")).size(11.0).color(MUTED));
                     });
                 });
                 ui.add_space(22.0);
                 let items: [(Page, &str); 5] = [
-                    (Page::Connect, "Connect"),
-                    (Page::Sync, "Sync"),
-                    (Page::Encryption, "Encryption"),
-                    (Page::Settings, "Settings"),
-                    (Page::Activity, "Activity"),
+                    (Page::Connect, i18n::tr(l, "Connect")),
+                    (Page::Sync, i18n::tr(l, "Sync")),
+                    (Page::Encryption, i18n::tr(l, "Encryption")),
+                    (Page::Settings, i18n::tr(l, "Settings")),
+                    (Page::Activity, i18n::tr(l, "Activity")),
                 ];
                 for (i, (page, label)) in items.iter().enumerate() {
                     let selected = self.page == *page;
@@ -815,23 +823,23 @@ impl App {
                     }
                 }
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                    ui.label(RichText::new(format!("v{}  ·  light and local", env!("CARGO_PKG_VERSION"))).size(11.0).color(DIM));
+                    ui.label(RichText::new(i18n::fmt(l, "v{0}  ·  light and local", &[env!("CARGO_PKG_VERSION")])).size(11.0).color(DIM));
                     ui.add_space(8.0);
                     let (logged_in, account, status, error) = {
                         let u = self.shared.ui.lock().unwrap();
                         (u.logged_in, u.account.clone(), u.status.clone(), u.error.clone())
                     };
                     let (line, col) = if !logged_in && !error.is_empty() {
-                        (error, RED)
+                        (i18n::dyn_tr(l, &error), RED)
                     } else {
-                        (status, MUTED)
+                        (i18n::dyn_tr(l, &status), MUTED)
                     };
                     ui.label(RichText::new(short(&line, 28)).size(11.5).color(col));
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), egui::Sense::hover());
                         ui.painter().circle_filled(r.center(), 4.0, if logged_in { GREEN } else { AMBER });
-                        let who = if logged_in { account } else { "Not signed in".to_string() };
+                        let who = if logged_in { account } else { i18n::tr(l, "Not signed in").to_string() };
                         ui.label(RichText::new(short(&who, 24)).size(12.5).strong().color(TEXT));
                     });
                 });
@@ -840,6 +848,8 @@ impl App {
 
     fn draw_notice(&mut self, ctx: &egui::Context) {
         let Some((text, error)) = self.notice.as_ref().map(|n| (n.text.clone(), n.error)) else { return };
+        let l = self.lang();
+        let text = i18n::dyn_tr(l, &text);
         let accent = if error { RED } else { GREEN };
         egui::Area::new(egui::Id::unique("notice"))
             .anchor(Align2::RIGHT_BOTTOM, [-22.0, -22.0])
@@ -856,7 +866,7 @@ impl App {
                             ui.painter().rect_filled(bar, egui::CornerRadius::same(2), accent);
                             ui.add_space(2.0);
                             ui.label(RichText::new(&text).size(13.0).color(TEXT));
-                            if ui.add(egui::Button::new(RichText::new("Close").size(11.5).color(MUTED)).frame(false)).clicked() {
+                            if ui.add(egui::Button::new(RichText::new(i18n::tr(l, "Close")).size(11.5).color(MUTED)).frame(false)).clicked() {
                                 self.notice = None;
                             }
                         });
@@ -868,21 +878,22 @@ impl App {
         let Some(kind) = self.confirm else { return };
         let mut close = false;
         let mut do_it = false;
+        let l = self.lang();
         let (title, body, action) = match kind {
             Confirm::Logout => (
-                "Sign out",
-                "Sign out and erase the Telegram session stored on this PC?",
-                "Sign out",
+                i18n::tr(l, "Sign out"),
+                i18n::tr(l, "Sign out and erase the Telegram session stored on this PC?"),
+                i18n::tr(l, "Sign out"),
             ),
             Confirm::ForgetKey => (
-                "Forget encryption key",
-                "Remove the encryption key from this PC? Encrypted files cannot be read until you enter the password again.",
-                "Forget key",
+                i18n::tr(l, "Forget encryption key"),
+                i18n::tr(l, "Remove the encryption key from this PC? Encrypted files cannot be read until you enter the password again."),
+                i18n::tr(l, "Forget key"),
             ),
             Confirm::DiscardCache => (
-                "Remove cached files",
-                "Remove the files kept in the cache folder that are not in Telegram yet? They cannot be restored from the cache.",
-                "Remove",
+                i18n::tr(l, "Remove cached files"),
+                i18n::tr(l, "Remove the files kept in the cache folder that are not in Telegram yet? They cannot be restored from the cache."),
+                i18n::tr(l, "Remove"),
             ),
         };
         egui::Window::new(title)
@@ -898,7 +909,7 @@ impl App {
                         do_it = true;
                         close = true;
                     }
-                    if secondary(ui, "Cancel").clicked() {
+                    if secondary(ui, i18n::tr(l, "Cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -925,6 +936,7 @@ impl App {
     }
 
     fn page_connect(&mut self, ui: &mut egui::Ui) {
+        let l = self.lang();
         let (logged_in, waiting_code, waiting_password, _qr_active, status, error, account, mounted, mletter, mmode, busy_upload) = {
             let u = self.shared.ui.lock().unwrap();
             (
@@ -949,8 +961,8 @@ impl App {
         let port = self.shared.port();
         heading(
             ui,
-            "Connect",
-            if logged_in { "You are signed in. Your drive is ready." } else { "Two steps: add your API keys, then sign in." },
+            i18n::tr(l, "Connect"),
+            if logged_in { i18n::tr(l, "You are signed in. Your drive is ready.") } else { i18n::tr(l, "Two steps: add your API keys, then sign in.") },
         );
 
         // ---- status hero ----
@@ -985,28 +997,30 @@ impl App {
                 );
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
-                    let who = if logged_in { account.clone() } else { "Not signed in".to_string() };
+                    let who = if logged_in { account.clone() } else { i18n::tr(l, "Not signed in").to_string() };
                     ui.label(RichText::new(short(&who, 52)).size(19.0).strong().color(TEXT));
                     if bad {
-                        ui.label(RichText::new(short(&error, 90)).size(12.5).color(RED));
+                        let err_txt = i18n::dyn_tr(l, &error);
+                        ui.label(RichText::new(short(&err_txt, 90)).size(12.5).color(RED));
                     } else if logged_in {
                         let st = if mounted {
-                            format!("Connected to Telegram · Mounted on {mletter}:")
+                            i18n::fmt(l, "Connected to Telegram · Mounted on {0}:", &[&mletter])
                         } else {
-                            format!("Connected to Telegram · {}", short(&status, 50))
+                            let st_txt = i18n::dyn_tr(l, &status);
+                            format!("{} · {}", i18n::tr(l, "Connected to Telegram"), short(&st_txt, 50))
                         };
                         ui.label(RichText::new(st).size(12.5).color(MUTED));
                     } else {
-                        ui.label(RichText::new("Add your Telegram API keys and sign in below.").size(12.5).color(MUTED));
+                        ui.label(RichText::new(i18n::tr(l, "Add your Telegram API keys and sign in below.")).size(12.5).color(MUTED));
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (enc_txt, enc_col, enc_bg) = if !cifrar {
-                        ("Encryption off", MUTED, CARD_HI)
+                        (i18n::tr(l, "Encryption off"), MUTED, CARD_HI)
                     } else if key_ok {
-                        ("Encryption on", GREEN, GREEN_TINT)
+                        (i18n::tr(l, "Encryption on"), GREEN, GREEN_TINT)
                     } else {
-                        ("Encryption locked", AMBER, AMBER_TINT)
+                        (i18n::tr(l, "Encryption locked"), AMBER, AMBER_TINT)
                     };
                     chip(ui, enc_txt, enc_col, enc_bg);
                 });
@@ -1016,9 +1030,9 @@ impl App {
                 ui.horizontal(|ui| {
                     let (files, folders, bytes) = self.shared.stats();
                     for (val, label) in [
-                        (thousands(files), "files"),
-                        (thousands(folders), "folders"),
-                        (fmt_bytes(bytes), "used"),
+                        (thousands(files), i18n::tr(l, "files")),
+                        (thousands(folders), i18n::tr(l, "folders")),
+                        (fmt_bytes(bytes), i18n::tr(l, "used")),
                     ] {
                         ui.vertical(|ui| {
                             ui.label(RichText::new(val).size(17.0).strong().color(TEXT));
@@ -1029,8 +1043,8 @@ impl App {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let ch = self.shared.cfg.lock().unwrap().channel.as_ref().map(|c| c.title.clone()).unwrap_or_default();
                         if !ch.is_empty() {
-                            let mode_txt = if folder_channels { "one channel per folder" } else { "single channel" };
-                            ui.label(RichText::new(format!("Telegram channel · {ch} ({mode_txt})")).size(11.5).color(DIM));
+                            let mode_txt = if folder_channels { i18n::tr(l, "one channel per folder") } else { i18n::tr(l, "single channel") };
+                            ui.label(RichText::new(i18n::fmt(l, "Telegram channel · {0} ({1})", &[&ch, mode_txt])).size(11.5).color(DIM));
                         }
                     });
                 });
@@ -1041,13 +1055,13 @@ impl App {
         let is_mounting = self.shared.is_mounting();
         if logged_in {
             card(ui, |ui| {
-                card_header(ui, "Drive", "Your Telegram channel as a local disk");
-                let url = if port > 0 { format!("http://127.0.0.1:{port}/") } else { "starting server...".into() };
+                card_header(ui, i18n::tr(l, "Drive"), i18n::tr(l, "Your Telegram channel as a local disk"));
+                let url = if port > 0 { format!("http://127.0.0.1:{port}/") } else { i18n::tr(l, "starting server...").into() };
                 ui.allocate_ui_with_layout(
                     Vec2::new(ui.available_width(), 38.0),
                     Layout::right_to_left(Align::Center),
                     |ui| {
-                        if secondary_enabled(ui, port > 0, "Open server").clicked() {
+                        if secondary_enabled(ui, port > 0, i18n::tr(l, "Open server")).clicked() {
                             drive::open_path(&url);
                         }
                         egui::Frame::new()
@@ -1069,21 +1083,21 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if mounted {
-                        if primary(ui, "Open drive").clicked() {
-                            let l = drive::current_letter(&self.shared);
-                            drive::open_path(&format!("{l}:\\"));
+                        if primary(ui, i18n::tr(l, "Open drive")).clicked() {
+                            let dl = drive::current_letter(&self.shared);
+                            drive::open_path(&format!("{dl}:\\"));
                         }
-                        if secondary(ui, &format!("Unmount {mletter}:")).clicked() {
+                        if secondary(ui, &i18n::fmt(l, "Unmount {0}:", &[&mletter])).clicked() {
                             let s = self.shared.clone();
-                            let l = drive::current_letter(&s);
-                            std::thread::spawn(move || drive::unmount(&s, l));
+                            let dl = drive::current_letter(&s);
+                            std::thread::spawn(move || drive::unmount(&s, dl));
                         }
-                    } else if primary_enabled(ui, port > 0 && !is_mounting, if is_mounting { "Mounting..." } else { "Mount drive" }).clicked() {
+                    } else if primary_enabled(ui, port > 0 && !is_mounting, if is_mounting { i18n::tr(l, "Mounting...") } else { i18n::tr(l, "Mount drive") }).clicked() {
                         self.spawn_mount();
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let mut am = auto_mount;
-                        if ui.checkbox(&mut am, RichText::new("Mount at launch").size(12.5).color(MUTED)).changed() {
+                        if ui.checkbox(&mut am, RichText::new(i18n::tr(l, "Mount at launch")).size(12.5).color(MUTED)).changed() {
                             self.shared.cfg.lock().unwrap().auto_mount = am;
                             self.shared.save_cfg();
                             self.shared.log(if am { "Mount at launch enabled." } else { "Mount at launch disabled." });
@@ -1092,26 +1106,26 @@ impl App {
                 });
                 ui.add_space(4.0);
                 let info = if mounted {
-                    let m = if mmode.is_empty() { "Mounted".to_string() } else { mmode.clone() };
-                    format!("Mounted at {mletter}: · {m} · right-click the tray icon for more")
+                    let m = if mmode.is_empty() { i18n::tr(l, "Mounted").to_string() } else { i18n::dyn_tr(l, &mmode) };
+                    i18n::fmt(l, "Mounted at {0}: · {1} · right-click the tray icon for more", &[&mletter, &m])
                 } else if logged_in && port > 0 {
                     if self.shared.cfg.lock().unwrap().modo_envio == "cache" {
-                        "Ready. Disk cache mode: rclone + WinFsp give a real local disk with 1 PB free.".to_string()
+                        i18n::tr(l, "Ready. Disk cache mode: rclone + WinFsp give a real local disk with 1 PB free.").to_string()
                     } else {
-                        "Ready. Direct upload mode: WinFsp local disk; copies stream to Telegram and wait for the upload.".to_string()
+                        i18n::tr(l, "Ready. Direct upload mode: WinFsp local disk; copies stream to Telegram and wait for the upload.").to_string()
                     }
                 } else if !logged_in {
-                    "Sign in to Telegram before mounting".to_string()
+                    i18n::tr(l, "Sign in to Telegram before mounting").to_string()
                 } else {
-                    "Local server is starting...".to_string()
+                    i18n::tr(l, "Local server is starting...").to_string()
                 };
                 ui.label(RichText::new(info).size(11.5).color(DIM));
                 if busy_upload > 0 {
                     ui.add_space(4.0);
                     let msg = if mmode.contains("disk cache") {
-                        "Uploading to Telegram in the background... keep the app open and the drive mounted until it finishes."
+                        i18n::tr(l, "Uploading to Telegram in the background... keep the app open and the drive mounted until it finishes.")
                     } else {
-                        "Sending to Telegram... keep the app open and the drive mounted until it finishes."
+                        i18n::tr(l, "Sending to Telegram... keep the app open and the drive mounted until it finishes.")
                     };
                     ui.label(RichText::new(msg).size(11.5).color(AMBER));
                 }
@@ -1121,9 +1135,10 @@ impl App {
                     if pn > 0 {
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new(format!(
-                                "The cache folder still holds {pn} file(s) ({} MB) that are not in Telegram yet. Open Settings to send or remove them.",
-                                pb / (1024 * 1024)
+                            RichText::new(i18n::fmt(
+                                l,
+                                "The cache folder still holds {0} file(s) ({1} MB) that are not in Telegram yet. Open Settings to send or remove them.",
+                                &[&pn.to_string(), &(pb / (1024 * 1024)).to_string()],
                             ))
                             .size(11.5)
                             .color(AMBER),
@@ -1145,12 +1160,12 @@ impl App {
                         ui.horizontal(|ui| {
                             let (dot, _) = ui.allocate_exact_size(Vec2::new(9.0, 9.0), egui::Sense::hover());
                             ui.painter().circle_filled(dot.center(), 3.5, GREEN);
-                            ui.label(RichText::new("Connected").size(12.0).color(GREEN));
-                            ui.label(RichText::new("· Logging out erases the session file on this PC.").size(11.5).color(DIM));
+                            ui.label(RichText::new(i18n::tr(l, "Connected")).size(12.0).color(GREEN));
+                            ui.label(RichText::new(i18n::tr(l, "· Logging out erases the session file on this PC.")).size(11.5).color(DIM));
                         });
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if secondary(ui, "Log out").clicked() {
+                        if secondary(ui, i18n::tr(l, "Log out")).clicked() {
                             self.confirm = Some(Confirm::Logout);
                         }
                     });
@@ -1158,16 +1173,16 @@ impl App {
             });
             ui.add_space(10.0);
             card(ui, |ui| {
-                egui::CollapsingHeader::new(RichText::new("Telegram API keys").size(13.5).strong().color(TEXT))
+                egui::CollapsingHeader::new(RichText::new(i18n::tr(l, "Telegram API keys")).size(13.5).strong().color(TEXT))
                     .default_open(self.api_id.is_empty())
                     .show(ui, |ui| {
                         field(ui, "API ID", &mut self.api_id, "1234567", false, true);
                         field(ui, "API Hash", &mut self.api_hash, "0123456789abcdef0123456789abcdef", false, true);
                         ui.add_space(2.0);
-                        if secondary(ui, "Save API keys").clicked() {
+                        if secondary(ui, i18n::tr(l, "Save API keys")).clicked() {
                             self.save_api();
                         }
-                        ui.label(RichText::new("Keys from my.telegram.org. Changing them signs you out.").size(11.5).color(DIM));
+                        ui.label(RichText::new(i18n::tr(l, "Keys from my.telegram.org. Changing them signs you out.")).size(11.5).color(DIM));
                     });
             });
         } else {
@@ -1179,40 +1194,40 @@ impl App {
             card(ui, |ui| {
                 ui.set_min_height(target_h);
                 h1 = ui.vertical(|ui| {
-                card_header(ui, "Step 1 · Telegram API keys", "Free keys from my.telegram.org");
+                card_header(ui, i18n::tr(l, "Step 1 · Telegram API keys"), i18n::tr(l, "Free keys from my.telegram.org"));
                 field(ui, "API ID", &mut self.api_id, "1234567", false, true);
                 field(ui, "API Hash", &mut self.api_hash, "0123456789abcdef0123456789abcdef", false, true);
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
-                    if primary(ui, "Save + Connect").clicked() {
+                    if primary(ui, i18n::tr(l, "Save + Connect")).clicked() {
                         self.save_api();
                     }
                 });
                 ui.add_space(2.0);
-                egui::CollapsingHeader::new(RichText::new("How to get API ID and API Hash").size(13.0).color(ACCENT_HI))
+                egui::CollapsingHeader::new(RichText::new(i18n::tr(l, "How to get API ID and API Hash")).size(13.0).color(ACCENT_HI))
                     .default_open(self.api_id.is_empty())
                     .show(ui, |ui| {
                         let steps = [
-                            "1. Open my.telegram.org in your browser (Chrome, Edge, Firefox).",
-                            "2. Type your phone number with country code (for example +213 555 00 00 00), then click Next.",
-                            "3. Telegram sends a login code to your Telegram app. Type it on the web page, then click Sign In.",
-                            "4. Click API development tools.",
-                            "5. Fill App title (any name, for example RustDrive) and Short name (for example rustdrive).",
-                            "6. Platform: Other. Description: any short text. Leave URL empty.",
-                            "7. Click Create application.",
-                            "8. Copy App api_id into API ID and App api_hash into API Hash. Then click Save + Connect.",
+                            i18n::tr(l, "1. Open my.telegram.org in your browser (Chrome, Edge, Firefox)."),
+                            i18n::tr(l, "2. Type your phone number with country code (for example +213 555 00 00 00), then click Next."),
+                            i18n::tr(l, "3. Telegram sends a login code to your Telegram app. Type it on the web page, then click Sign In."),
+                            i18n::tr(l, "4. Click API development tools."),
+                            i18n::tr(l, "5. Fill App title (any name, for example RustDrive) and Short name (for example rustdrive)."),
+                            i18n::tr(l, "6. Platform: Other. Description: any short text. Leave URL empty."),
+                            i18n::tr(l, "7. Click Create application."),
+                            i18n::tr(l, "8. Copy App api_id into API ID and App api_hash into API Hash. Then click Save + Connect."),
                         ];
                         for s in steps {
                             ui.label(RichText::new(s).size(12.0).color(MUTED));
                         }
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            if secondary(ui, "Open my.telegram.org").clicked() {
+                            if secondary(ui, i18n::tr(l, "Open my.telegram.org")).clicked() {
                                 drive::open_path("https://my.telegram.org");
                             }
                         });
                         ui.label(
-                            RichText::new("These keys belong to your Telegram account. Never share your API Hash.")
+                            RichText::new(i18n::tr(l, "These keys belong to your Telegram account. Never share your API Hash."))
                                 .size(11.5)
                                 .color(DIM),
                         );
@@ -1225,7 +1240,7 @@ impl App {
             card(ui, |ui| {
                 ui.set_min_height(target_h);
                 h2 = ui.vertical(|ui| {
-                card_header(ui, "Step 2 · Sign in", "Scan the QR code or use your phone number");
+                card_header(ui, i18n::tr(l, "Step 2 · Sign in"), i18n::tr(l, "Scan the QR code or use your phone number"));
 
                 if waiting_password {
                     egui::Frame::new()
@@ -1235,32 +1250,33 @@ impl App {
                         .inner_margin(egui::Margin::symmetric(14, 12))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                chip(ui, "2FA Required", AMBER, CARD);
-                                ui.label(RichText::new("Verification accepted").size(12.5).strong().color(TEXT));
+                                chip(ui, i18n::tr(l, "2FA Required"), AMBER, CARD);
+                                ui.label(RichText::new(i18n::tr(l, "Verification accepted")).size(12.5).strong().color(TEXT));
                             });
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("Your Telegram account has two-step verification enabled. Enter your cloud password below to finish signing in.")
+                                RichText::new(i18n::tr(l, "Your Telegram account has two-step verification enabled. Enter your cloud password below to finish signing in."))
                                     .size(12.0)
                                     .color(TEXT),
                             );
                             if !status.is_empty() {
-                                ui.label(RichText::new(&status).size(11.5).color(AMBER));
+                                let st_txt = i18n::dyn_tr(l, &status);
+                                ui.label(RichText::new(st_txt).size(11.5).color(AMBER));
                             }
                             ui.add_space(6.0);
-                            let r_pw = field(ui, "Two-step password", &mut self.password, "Enter your Telegram 2FA password", true, false);
+                            let r_pw = field(ui, i18n::tr(l, "Two-step password"), &mut self.password, i18n::tr(l, "Enter your Telegram 2FA password"), true, false);
                             if self.focus_2fa_pw {
                                 r_pw.request_focus();
                                 self.focus_2fa_pw = false;
                             }
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
-                                if primary(ui, "Unlock & Sign In").clicked()
+                                if primary(ui, i18n::tr(l, "Unlock & Sign In")).clicked()
                                     || (r_pw.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                                 {
                                     self.submit_password();
                                 }
-                                if secondary(ui, "Cancel").clicked() {
+                                if secondary(ui, i18n::tr(l, "Cancel")).clicked() {
                                     let _ = self.shared.cmd_tx.send(Command::CancelQr);
                                     self.password.clear();
                                     self.notice = None;
@@ -1269,7 +1285,7 @@ impl App {
                         });
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("Your two-step password is sent directly to Telegram and never stored.")
+                        RichText::new(i18n::tr(l, "Your two-step password is sent directly to Telegram and never stored."))
                             .size(11.5)
                             .color(DIM),
                     );
@@ -1291,14 +1307,14 @@ impl App {
                             ui.painter().text(
                                 rect.center() - Vec2::new(0.0, 10.0),
                                 Align2::CENTER_CENTER,
-                                "QR code",
+                                i18n::tr(l, "QR code"),
                                 FontId::proportional(13.0),
                                 MUTED,
                             );
                             ui.painter().text(
                                 rect.center() + Vec2::new(0.0, 10.0),
                                 Align2::CENTER_CENTER,
-                                "appears here",
+                                i18n::tr(l, "appears here"),
                                 FontId::proportional(11.5),
                                 DIM,
                             );
@@ -1308,9 +1324,9 @@ impl App {
                             let hint = {
                                 let ui = self.shared.ui.lock().unwrap();
                                 if ui.qr_hint.is_empty() {
-                                    "Telegram > Settings > Devices > Link Desktop Device".to_string()
+                                    i18n::tr(l, "Telegram > Settings > Devices > Link Desktop Device").to_string()
                                 } else {
-                                    ui.qr_hint.clone()
+                                    i18n::dyn_tr(l, &ui.qr_hint)
                                 }
                             };
                             let logged_in = self.shared.ui.lock().unwrap().logged_in;
@@ -1318,23 +1334,23 @@ impl App {
                             ui.label(RichText::new(&hint).size(11.5).color(MUTED));
                             ui.add_space(6.0);
                             if logged_in {
-                                if secondary(ui, "Log out").clicked() {
+                                if secondary(ui, i18n::tr(l, "Log out")).clicked() {
                                     self.confirm = Some(Confirm::Logout);
                                 }
                             } else if qr_active {
                                 ui.horizontal(|ui| {
                                     ui.add(egui::Spinner::new().size(14.0));
-                                    ui.label(RichText::new("Waiting for scan...").size(12.0).color(MUTED));
+                                    ui.label(RichText::new(i18n::tr(l, "Waiting for scan...")).size(12.0).color(MUTED));
                                 });
-                                if secondary(ui, "Cancel QR").clicked() {
+                                if secondary(ui, i18n::tr(l, "Cancel QR")).clicked() {
                                     let _ = self.shared.cmd_tx.send(Command::CancelQr);
                                     *self.shared.qr.lock().unwrap() = None;
                                     self.qr_tex = None;
                                     self.qr_link.clear();
                                 }
-                            } else if primary(ui, "Sign in with QR").clicked() {
+                            } else if primary(ui, i18n::tr(l, "Sign in with QR")).clicked() {
                                 let _ = self.shared.cmd_tx.send(Command::StartQr);
-                                self.shared.set_status("Requesting a QR login code...");
+                                self.shared.set_status(i18n::tr(l, "Requesting a QR login code..."));
                                 self.notice = None;
                             }
                         });
@@ -1345,28 +1361,28 @@ impl App {
                     ui.add_space(2.0);
 
                     // phone flow
-                    ui.label(RichText::new("Or use your phone number").size(12.5).color(MUTED));
-                    let r_phone = field(ui, "Phone", &mut self.phone, "+213 558 59 11 86", false, false);
+                    ui.label(RichText::new(i18n::tr(l, "Or use your phone number")).size(12.5).color(MUTED));
+                    let r_phone = field(ui, i18n::tr(l, "Phone"), &mut self.phone, "+213 558 59 11 86", false, false);
                     ui.label(
-                        RichText::new("Include the country code. Do not put 0 after it. Example: +213 558 59 11 86.")
+                        RichText::new(i18n::tr(l, "Include the country code. Do not put 0 after it. Example: +213 558 59 11 86."))
                             .size(11.5)
                             .color(DIM),
                     );
-                    if primary_enabled(ui, !logged_in, "Send login code").clicked()
+                    if primary_enabled(ui, !logged_in, i18n::tr(l, "Send login code")).clicked()
                         || (r_phone.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     {
                         self.send_code();
                     }
                     ui.add_space(4.0);
-                    let r_code = field(ui, "Login code", &mut self.code, "12345", false, false);
-                    if secondary_enabled(ui, waiting_code || !logged_in, "Submit code").clicked()
+                    let r_code = field(ui, i18n::tr(l, "Login code"), &mut self.code, "12345", false, false);
+                    if secondary_enabled(ui, waiting_code || !logged_in, i18n::tr(l, "Submit code")).clicked()
                         || (r_code.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     {
                         self.submit_code();
                     }
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("If 2FA is enabled, you will be asked for your password automatically after scanning or submitting the code.")
+                        RichText::new(i18n::tr(l, "If 2FA is enabled, you will be asked for your password automatically after scanning or submitting the code."))
                             .size(11.5)
                             .color(DIM),
                     );
@@ -1381,10 +1397,11 @@ impl App {
 
     fn page_sync(&mut self, ui: &mut egui::Ui) {
         let shared = self.shared.clone();
+        let l = self.lang();
         heading(
             ui,
-            "Sync",
-            "Brings into the drive the files you already have on Telegram, organized into folders. Nothing is re-uploaded.",
+            i18n::tr(l, "Sync"),
+            i18n::tr(l, "Brings into the drive the files you already have on Telegram, organized into folders. Nothing is re-uploaded."),
         );
         let (logged_in, running, status, chats_loaded) = {
             let u = shared.ui.lock().unwrap();
@@ -1407,7 +1424,7 @@ impl App {
         if logged_in && !chats_loaded && !self.chats_requested {
             self.chats_requested = true;
             let _ = shared.cmd_tx.send(Command::ListChats);
-            shared.ui.lock().unwrap().sync_status = "Loading chats...".into();
+            shared.ui.lock().unwrap().sync_status = i18n::tr(l, "Loading chats...").into();
         }
         if !logged_in {
             self.chats_requested = false;
@@ -1415,7 +1432,7 @@ impl App {
 
         // ---- how it looks ----
         card(ui, |ui| {
-            card_header(ui, "How it looks in the drive", "Telegram folder with your existing files");
+            card_header(ui, i18n::tr(l, "How it looks in the drive"), i18n::tr(l, "Telegram folder with your existing files"));
             egui::Frame::new()
                 .fill(WELL)
                 .stroke(Stroke::new(1.0, HAIRLINE))
@@ -1423,25 +1440,26 @@ impl App {
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width().max(80.0));
-                    ui.add(egui::Label::new(RichText::new("RustDrive\\Telegram\\Chat name\\Photos · Videos · Music · Documents · Programs · Archives · Other").monospace().color(ACCENT_HI)).truncate());
+                    ui.add(egui::Label::new(RichText::new(i18n::tr(l, "RustDrive\\Telegram\\Chat name\\Photos · Videos · Music · Documents · Programs · Archives · Other")).monospace().color(ACCENT_HI)).truncate());
                 });
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Deleting a file from that folder only removes it from the drive: the original message stays on Telegram. Stickers, GIFs, voice notes and round videos are left out.")
+                RichText::new(i18n::tr(l, "Deleting a file from that folder only removes it from the drive: the original message stays on Telegram. Stickers, GIFs, voice notes and round videos are left out."))
                     .size(12.0)
                     .color(MUTED),
             );
             ui.add_space(4.0);
+            let status_txt = i18n::dyn_tr(l, &status);
             let (line, col) = if !logged_in {
-                ("Sign in to Telegram first.".to_string(), AMBER)
+                (i18n::tr(l, "Sign in to Telegram first.").to_string(), AMBER)
             } else if running {
-                (if status.is_empty() { "Syncing...".to_string() } else { status.clone() }, ACCENT_HI)
+                (if status_txt.is_empty() { i18n::tr(l, "Syncing...").to_string() } else { status_txt.clone() }, ACCENT_HI)
             } else if selected_saved == 0 {
-                ("Not synced yet. Select the chats below and click Sync now.".to_string(), AMBER)
-            } else if status.is_empty() {
-                (format!("Ready to sync {selected_saved} selected chat(s)."), GREEN)
+                (i18n::tr(l, "Not synced yet. Select the chats below and click Sync now.").to_string(), AMBER)
+            } else if status_txt.is_empty() {
+                (i18n::fmt(l, "Ready to sync {0} selected chat(s).", &[&selected_saved.to_string()]), GREEN)
             } else {
-                (status.clone(), MUTED)
+                (status_txt.clone(), MUTED)
             };
             ui.horizontal(|ui| {
                 if running {
@@ -1451,14 +1469,14 @@ impl App {
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if primary_enabled(ui, logged_in && !running, "Sync now").clicked() {
+                if primary_enabled(ui, logged_in && !running, i18n::tr(l, "Sync now")).clicked() {
                     shared.ui.lock().unwrap().sync_running = true;
                     let _ = shared.cmd_tx.send(Command::SyncNow);
                 }
-                if secondary_enabled(ui, logged_in && !running, "Reload chats").clicked() {
+                if secondary_enabled(ui, logged_in && !running, i18n::tr(l, "Reload chats")).clicked() {
                     self.chats_requested = true;
                     let _ = shared.cmd_tx.send(Command::ListChats);
-                    shared.ui.lock().unwrap().sync_status = "Loading chats...".into();
+                    shared.ui.lock().unwrap().sync_status = i18n::tr(l, "Loading chats...").into();
                 }
             });
         });
@@ -1466,24 +1484,24 @@ impl App {
 
         // ---- schedule ----
         card(ui, |ui| {
-            card_header(ui, "Schedule", "Automatic sync in the background");
-            ui.checkbox(&mut sync_auto, RichText::new("Sync automatically").strong().color(TEXT));
+            card_header(ui, i18n::tr(l, "Schedule"), i18n::tr(l, "Automatic sync in the background"));
+            ui.checkbox(&mut sync_auto, RichText::new(i18n::tr(l, "Sync automatically")).strong().color(TEXT));
             ui.add_space(2.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("When").size(12.0).color(MUTED));
+                ui.label(RichText::new(i18n::tr(l, "When")).size(12.0).color(MUTED));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("sync_interval")
-                        .selected_text(format!("Every {interval} minutes"))
+                        .selected_text(i18n::fmt(l, "Every {0} minutes", &[&interval.to_string()]))
                         .width(190.0)
                         .show_ui(ui, |ui| {
                             for m in [5u32, 15, 30, 60, 180, 720] {
-                                ui.selectable_value(&mut interval, m, format!("Every {m} minutes"));
+                                ui.selectable_value(&mut interval, m, i18n::fmt(l, "Every {0} minutes", &[&m.to_string()]));
                             }
                         });
                 });
             });
             ui.add_space(2.0);
-            if secondary(ui, "Save schedule").clicked() {
+            if secondary(ui, i18n::tr(l, "Save schedule")).clicked() {
                 {
                     let mut c = shared.cfg.lock().unwrap();
                     c.sync_auto = sync_auto;
@@ -1494,10 +1512,10 @@ impl App {
                     "Sync schedule saved: {} every {interval} minutes.",
                     if sync_auto { "automatic" } else { "off" }
                 ));
-                shared.ui.lock().unwrap().sync_status = "Schedule saved.".into();
+                shared.ui.lock().unwrap().sync_status = i18n::tr(l, "Schedule saved.").into();
             }
             if sync_auto && selected_saved == 0 {
-                ui.label(RichText::new("Select at least one chat for automatic sync to work.").size(11.5).color(DIM));
+                ui.label(RichText::new(i18n::tr(l, "Select at least one chat for automatic sync to work.")).size(11.5).color(DIM));
             }
         });
         ui.add_space(10.0);
@@ -1533,15 +1551,15 @@ impl App {
         card(ui, |ui| {
             card_header(
                 ui,
-                "Folders = private channels",
+                i18n::tr(l, "Folders = private channels"),
                 if folder_channels {
-                    "Each folder in the drive is a private channel in Telegram"
+                    i18n::tr(l, "Each folder in the drive is a private channel in Telegram")
                 } else {
-                    "Off: everything is stored in one private channel"
+                    i18n::tr(l, "Off: everything is stored in one private channel")
                 },
             );
             ui.horizontal(|ui| {
-                let btn = if folder_channels { "Turn off" } else { "Turn on" };
+                let btn = if folder_channels { i18n::tr(l, "Turn off") } else { i18n::tr(l, "Turn on") };
                 if secondary(ui, btn).clicked() {
                     let now = {
                         let mut c = shared.cfg.lock().unwrap();
@@ -1558,9 +1576,9 @@ impl App {
                 }
                 ui.label(
                     RichText::new(if folder_channels {
-                        "On: each folder is a private channel in Telegram."
+                        i18n::tr(l, "On: each folder is a private channel in Telegram.")
                     } else {
-                        "Off: all folders and files are stored in the one private channel. Folders exist only in the drive."
+                        i18n::tr(l, "Off: all folders and files are stored in the one private channel. Folders exist only in the drive.")
                     })
                     .size(12.0)
                     .color(MUTED),
@@ -1568,37 +1586,38 @@ impl App {
             });
             if folder_channels {
                 let lines = [
-                    "Every folder you create in the drive (outside the Telegram folder) becomes a private channel with the same name, and its files are stored there.",
-                    "Every private channel you create on Telegram, even from your phone, becomes a folder here. What you send in the channel shows up in the folder.",
-                    "Deleting the whole folder only removes it from the drive: the channel stays on Telegram, with everything. Use Bring back to return it.",
+                    i18n::tr(l, "Every folder you create in the drive (outside the Telegram folder) becomes a private channel with the same name, and its files are stored there."),
+                    i18n::tr(l, "Every private channel you create on Telegram, even from your phone, becomes a folder here. What you send in the channel shows up in the folder."),
+                    i18n::tr(l, "Deleting the whole folder only removes it from the drive: the channel stays on Telegram, with everything. Use Bring back to return it."),
                 ];
-                for l in lines {
+                for line in lines {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("•").color(ACCENT));
-                        ui.label(RichText::new(l).size(12.0).color(MUTED));
+                        ui.label(RichText::new(line).size(12.0).color(MUTED));
                     });
                 }
             } else {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("•").color(ACCENT));
-                    ui.label(RichText::new("No new private channels are made for folders. Your Telegram private channels are not changed while the option is off.").size(12.0).color(MUTED));
+                    ui.label(RichText::new(i18n::tr(l, "No new private channels are made for folders. Your Telegram private channels are not changed while the option is off.")).size(12.0).color(MUTED));
                 });
                 if !folders.is_empty() {
-                    ui.label(RichText::new("Folder channels from before stay on Telegram. They are not used for new files while the option is off.").size(11.5).color(DIM));
+                    ui.label(RichText::new(i18n::tr(l, "Folder channels from before stay on Telegram. They are not used for new files while the option is off.")).size(11.5).color(DIM));
                 }
             }
             ui.add_space(4.0);
             if folders.is_empty() {
-                ui.label(RichText::new("No folder channels yet.").size(12.0).color(DIM));
+                ui.label(RichText::new(i18n::tr(l, "No folder channels yet.")).size(12.0).color(DIM));
             }
             for (key, path, title, off, files) in folders {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&title).size(13.0).strong().color(TEXT));
                         ui.label(
-                            RichText::new(format!(
-                                "{path} · {files} file(s) · {}",
-                                if off { "removed from drive" } else { "synced" }
+                            RichText::new(i18n::fmt(
+                                l,
+                                "{0} · {1} file(s) · {2}",
+                                &[&path, &files.to_string(), if off { i18n::tr(l, "removed from drive") } else { i18n::tr(l, "synced") }],
                             ))
                             .size(11.5)
                             .color(DIM),
@@ -1606,7 +1625,7 @@ impl App {
                     });
                     if off {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if secondary(ui, "Bring back").clicked() {
+                            if secondary(ui, i18n::tr(l, "Bring back")).clicked() {
                                 let _ = shared.cmd_tx.send(Command::ReactivateFolder { key: key.clone() });
                             }
                         });
@@ -1620,25 +1639,25 @@ impl App {
         card(ui, |ui| {
             card_header(
                 ui,
-                "Chats to sync",
+                i18n::tr(l, "Chats to sync"),
                 if folder_channels {
-                    "Pick where to bring files from (they go into the Telegram folder). Your private channels don't show up here because they already became folders."
+                    i18n::tr(l, "Pick where to bring files from (they go into the Telegram folder). Your private channels don't show up here because they already became folders.")
                 } else {
-                    "Pick where to bring files from (they go into the Telegram folder). Your own private channels are not listed."
+                    i18n::tr(l, "Pick where to bring files from (they go into the Telegram folder). Your own private channels are not listed.")
                 },
             );
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.chat_search)
-                        .hint_text("Search chats...")
+                        .hint_text(i18n::tr(l, "Search chats..."))
                         .desired_width((ui.available_width() - 290.0).max(160.0))
                         .margin(egui::Margin::symmetric(10, 8)),
                 );
-                let mine_lbl = if self.only_mine { "Only mine (on)" } else { "Only mine" };
+                let mine_lbl = if self.only_mine { i18n::tr(l, "Only mine (on)") } else { i18n::tr(l, "Only mine") };
                 if secondary(ui, mine_lbl).clicked() {
                     self.only_mine = !self.only_mine;
                 }
-                if secondary(ui, "Uncheck all").clicked() {
+                if secondary(ui, i18n::tr(l, "Uncheck all")).clicked() {
                     let rows = shared.chats.lock().unwrap().clone();
                     let on: Vec<(String, bool)> = rows.iter().map(|r| (r.key.clone(), false)).collect();
                     let _ = shared.cmd_tx.send(Command::SaveChats { on });
@@ -1655,10 +1674,10 @@ impl App {
             if !chats_loaded {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(13.0));
-                    ui.label(RichText::new(if logged_in { "Loading chats..." } else { "Sign in first." }).size(12.0).color(MUTED));
+                    ui.label(RichText::new(if logged_in { i18n::tr(l, "Loading chats...") } else { i18n::tr(l, "Sign in first.") }).size(12.0).color(MUTED));
                 });
             } else if visible.is_empty() {
-                ui.label(RichText::new("No chats match.").size(12.0).color(DIM));
+                ui.label(RichText::new(i18n::tr(l, "No chats match.")).size(12.0).color(DIM));
             }
             let mut toggles: Vec<(String, bool)> = Vec::new();
             egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
@@ -1670,7 +1689,7 @@ impl App {
                         }
                         ui.label(RichText::new(short(&r.title, 60)).size(13.0).color(if on { TEXT } else { MUTED }));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let kind = if r.mine { format!("{} · yours", r.kind) } else { r.kind.clone() };
+                            let kind = if r.mine { i18n::fmt(l, "{0} · yours", &[&r.kind]) } else { r.kind.clone() };
                             ui.label(RichText::new(kind).size(11.5).color(DIM));
                         });
                     });
@@ -1686,7 +1705,7 @@ impl App {
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if primary_enabled(ui, logged_in && chats_loaded, "Save selection").clicked() {
+                if primary_enabled(ui, logged_in && chats_loaded, i18n::tr(l, "Save selection")).clicked() {
                     let on: Vec<(String, bool)> = shared.chats.lock().unwrap().iter().map(|r| (r.key.clone(), r.on)).collect();
                     let _ = shared.cmd_tx.send(Command::SaveChats { on });
                 }
@@ -1696,43 +1715,44 @@ impl App {
 
         // ---- other computers ----
         card(ui, |ui| {
-            card_header(ui, "Other computers", "Same account, same folders and files");
+            card_header(ui, i18n::tr(l, "Other computers"), i18n::tr(l, "Same account, same folders and files"));
             ui.label(
-                RichText::new("Install RustDrive on the other computer and sign in with the same account. The drive shows up the same, with the same folders and files. What you change on one computer shows up on the other in about 1 minute.")
+                RichText::new(i18n::tr(l, "Install RustDrive on the other computer and sign in with the same account. The drive shows up the same, with the same folders and files. What you change on one computer shows up on the other in about 1 minute."))
                     .size(12.0)
                     .color(MUTED),
             );
             ui.add_space(4.0);
-            if secondary_enabled(ui, logged_in, "Check for changes now").clicked() {
+            if secondary_enabled(ui, logged_in, i18n::tr(l, "Check for changes now")).clicked() {
                 let _ = shared.cmd_tx.send(Command::CheckChanges);
             }
         });
     }
 
     fn page_encryption(&mut self, ui: &mut egui::Ui) {
-        heading(ui, "Encryption", "Optional AES-256 encryption for files uploaded to Telegram");
+        let l = self.lang();
+        heading(ui, i18n::tr(l, "Encryption"), i18n::tr(l, "Optional AES-256 encryption for files uploaded to Telegram"));
         let (cifrar, key_ok) = {
             let cfg = self.shared.cfg.lock().unwrap();
             (cfg.cifrar, self.shared.key().is_some())
         };
         let (title, body, col, tint) = if !cifrar {
             (
-                "Encryption is off",
-                "Files are uploaded to Telegram as-is. Turn on encryption to scramble every new file with AES-256-CTR before it leaves this PC.",
+                i18n::tr(l, "Encryption is off"),
+                i18n::tr(l, "Files are uploaded to Telegram as-is. Turn on encryption to scramble every new file with AES-256-CTR before it leaves this PC."),
                 MUTED,
                 CARD_HI,
             )
         } else if key_ok {
             (
-                "Encryption is active",
-                "The key is unlocked on this PC. New uploads are encrypted; existing files stay as they are.",
+                i18n::tr(l, "Encryption is active"),
+                i18n::tr(l, "The key is unlocked on this PC. New uploads are encrypted; existing files stay as they are."),
                 GREEN,
                 GREEN_TINT,
             )
         } else {
             (
-                "Encryption is on, key locked",
-                "The drive is encrypted but its key is locked on this PC. Enter the password to unlock it.",
+                i18n::tr(l, "Encryption is on, key locked"),
+                i18n::tr(l, "The drive is encrypted but its key is locked on this PC. Enter the password to unlock it."),
                 AMBER,
                 AMBER_TINT,
             )
@@ -1747,7 +1767,7 @@ impl App {
                     ui.label(RichText::new(title).size(17.0).strong().color(TEXT));
                     ui.label(RichText::new(body).size(12.5).color(MUTED));
                     ui.label(
-                        RichText::new("AES-256-CTR per file · master key wrapped with scrypt + AES-256-GCM · Windows DPAPI on this PC")
+                        RichText::new(i18n::tr(l, "AES-256-CTR per file · master key wrapped with scrypt + AES-256-GCM · Windows DPAPI on this PC"))
                             .size(11.5)
                             .color(DIM),
                     );
@@ -1758,46 +1778,69 @@ impl App {
         card(ui, |ui| {
             card_header(
                 ui,
-                if !cifrar { "Turn on encryption" } else { "Unlock on this PC" },
+                if !cifrar { i18n::tr(l, "Turn on encryption") } else { i18n::tr(l, "Unlock on this PC") },
                 if !cifrar {
-                    "Choose a password (at least 6 characters). Do not lose it: without it, encrypted files cannot be recovered."
+                    i18n::tr(l, "Choose a password (at least 6 characters). Do not lose it: without it, encrypted files cannot be recovered.")
                 } else {
-                    "Enter the encryption password of this drive."
+                    i18n::tr(l, "Enter the encryption password of this drive.")
                 },
             );
-            let r = field(ui, "Encryption password", &mut self.enc_pw, "Encryption password", true, false);
+            let r = field(ui, i18n::tr(l, "Encryption password"), &mut self.enc_pw, i18n::tr(l, "Encryption password"), true, false);
             ui.horizontal(|ui| {
-                let label = if !cifrar { "Enable encryption" } else if key_ok { "Unlocked" } else { "Unlock" };
+                let label = if !cifrar { i18n::tr(l, "Enable encryption") } else if key_ok { i18n::tr(l, "Unlocked") } else { i18n::tr(l, "Unlock") };
                 if primary_enabled(ui, !(cifrar && key_ok), label).clicked()
                     || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                 {
                     self.encrypt_action();
                 }
-                if secondary_enabled(ui, cifrar && key_ok, "Forget key on this PC").clicked() {
+                if secondary_enabled(ui, cifrar && key_ok, i18n::tr(l, "Forget key on this PC")).clicked() {
                     self.confirm = Some(Confirm::ForgetKey);
                 }
             });
         });
         ui.add_space(10.0);
         card(ui, |ui| {
-            card_header(ui, "How it works", "Same format as Tele2Drive, so existing drives stay readable");
+            card_header(ui, i18n::tr(l, "How it works"), i18n::tr(l, "Same format as Tele2Drive, so existing drives stay readable"));
             let lines = [
-                "Every file gets its own random 16-byte IV; the file is encrypted with AES-256-CTR before upload.",
-                "The IV is stored in the index (part \"cx\"); the master key is wrapped by your password.",
-                "On this PC the key is kept in DPAPI-protected key.dat; use Forget key to remove it.",
-                "The password is never stored anywhere and never sent to Telegram.",
+                i18n::tr(l, "Every file gets its own random 16-byte IV; the file is encrypted with AES-256-CTR before upload."),
+                i18n::tr(l, "The IV is stored in the index (part \"cx\"); the master key is wrapped by your password."),
+                i18n::tr(l, "On this PC the key is kept in DPAPI-protected key.dat; use Forget key to remove it."),
+                i18n::tr(l, "The password is never stored anywhere and never sent to Telegram."),
             ];
-            for l in lines {
+            for line in lines {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("•").color(ACCENT));
-                    ui.label(RichText::new(l).size(12.5).color(MUTED));
+                    ui.label(RichText::new(line).size(12.5).color(MUTED));
                 });
             }
         });
     }
 
     fn page_settings(&mut self, ui: &mut egui::Ui) {
-        heading(ui, "Settings", "Startup, cache and index backup");
+        let l = self.lang();
+        heading(ui, i18n::tr(l, "Settings"), i18n::tr(l, "Startup, cache and index backup"));
+        let mut lang_cur = l;
+        card(ui, |ui| {
+            card_header(ui, i18n::tr(l, "Language"), i18n::tr(l, "Choose the language of the RustDrive interface."));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(i18n::tr(l, "Interface language")).strong().color(TEXT));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("language")
+                        .selected_text(lang_cur.label())
+                        .width(190.0)
+                        .show_ui(ui, |ui| {
+                            for cand in i18n::Lang::ALL {
+                                if ui.selectable_value(&mut lang_cur, cand, cand.label()).changed() {
+                                    self.shared.cfg.lock().unwrap().language = cand.code().to_string();
+                                    self.shared.save_cfg();
+                                    self.shared.log(format!("Interface language set to {}.", cand.code()));
+                                }
+                            }
+                        });
+                });
+            });
+        });
+        ui.add_space(10.0);
         let (mut auto_start, mut auto_mount, mut cache) = {
             let cfg = self.shared.cfg.lock().unwrap();
             (cfg.auto_start, cfg.auto_mount, cfg.cache_size_gb)
@@ -1812,21 +1855,21 @@ impl App {
         };
 
         card(ui, |ui| {
-            card_header(ui, "Startup", "How RustDrive behaves when you sign in to Windows");
-            let r1 = ui.checkbox(&mut auto_start, RichText::new("Start with Windows").strong().color(TEXT));
-            ui.label(RichText::new("Adds a per-user Run entry so the app starts hidden in the tray when Windows starts.").size(12.0).color(MUTED));
+            card_header(ui, i18n::tr(l, "Startup"), i18n::tr(l, "How RustDrive behaves when you sign in to Windows"));
+            let r1 = ui.checkbox(&mut auto_start, RichText::new(i18n::tr(l, "Start with Windows")).strong().color(TEXT));
+            ui.label(RichText::new(i18n::tr(l, "Adds a per-user Run entry so the app starts hidden in the tray when Windows starts.")).size(12.0).color(MUTED));
             if r1.changed() {
                 if crate::autostart::set(auto_start) || !auto_start {
                     self.shared.cfg.lock().unwrap().auto_start = auto_start;
                     self.shared.save_cfg();
                     self.shared.log(if auto_start { "Start with Windows enabled." } else { "Start with Windows disabled." });
                 } else {
-                    self.warn("Could not update the Windows startup entry.");
+                    self.warn(i18n::tr(l, "Could not update the Windows startup entry."));
                 }
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Drive letter").strong().color(TEXT));
+                ui.label(RichText::new(i18n::tr(l, "Drive letter")).strong().color(TEXT));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("drive_letter")
                         .selected_text(format!("{letter}:"))
@@ -1843,10 +1886,10 @@ impl App {
                         });
                 });
             });
-            ui.label(RichText::new("Unmount and mount again after changing the letter.").size(12.0).color(MUTED));
+            ui.label(RichText::new(i18n::tr(l, "Unmount and mount again after changing the letter.")).size(12.0).color(MUTED));
             ui.add_space(4.0);
-            let r2 = ui.checkbox(&mut auto_mount, RichText::new("Mount drive at launch").strong().color(TEXT));
-            ui.label(RichText::new("Mounts the configured drive letter automatically after launch and when the session reconnects.").size(12.0).color(MUTED));
+            let r2 = ui.checkbox(&mut auto_mount, RichText::new(i18n::tr(l, "Mount drive at launch")).strong().color(TEXT));
+            ui.label(RichText::new(i18n::tr(l, "Mounts the configured drive letter automatically after launch and when the session reconnects.")).size(12.0).color(MUTED));
             if r2.changed() {
                 self.shared.cfg.lock().unwrap().auto_mount = auto_mount;
                 self.shared.save_cfg();
@@ -1855,12 +1898,12 @@ impl App {
         });
         ui.add_space(10.0);
         card(ui, |ui| {
-            card_header(ui, "Upload mode", "How files go from Windows to Telegram");
-            let r1 = ui.radio_value(&mut modo, "direto".to_string(), RichText::new("Direct upload (copy waits for Telegram)").strong().color(TEXT));
-            ui.label(RichText::new("Mounts a real local disk with WinFsp: every write streams to Telegram while you copy, so the copy window moves at the real upload speed. Works for files of any size.").size(12.0).color(MUTED));
+            card_header(ui, i18n::tr(l, "Upload mode"), i18n::tr(l, "How files go from Windows to Telegram"));
+            let r1 = ui.radio_value(&mut modo, "direto".to_string(), RichText::new(i18n::tr(l, "Direct upload (copy waits for Telegram)")).strong().color(TEXT));
+            ui.label(RichText::new(i18n::tr(l, "Mounts a real local disk with WinFsp: every write streams to Telegram while you copy, so the copy window moves at the real upload speed. Works for files of any size.")).size(12.0).color(MUTED));
             ui.add_space(4.0);
-            let r2 = ui.radio_value(&mut modo, "cache".to_string(), RichText::new("With disk cache (fast copy, upload in background)").strong().color(TEXT));
-            ui.label(RichText::new("The copy finishes at disk speed and the upload continues in the background. Works for files of any size; uses space in the cache folder.").size(12.0).color(MUTED));
+            let r2 = ui.radio_value(&mut modo, "cache".to_string(), RichText::new(i18n::tr(l, "With disk cache (fast copy, upload in background)")).strong().color(TEXT));
+            ui.label(RichText::new(i18n::tr(l, "The copy finishes at disk speed and the upload continues in the background. Works for files of any size; uses space in the cache folder.")).size(12.0).color(MUTED));
             if r1.changed() || r2.changed() {
                 self.shared.cfg.lock().unwrap().modo_envio = modo.clone();
                 self.shared.save_cfg();
@@ -1887,23 +1930,21 @@ impl App {
                     });
                 }
             }
-            ui.label(RichText::new("The drive mounts again with the new mode by itself when no copy is running.").size(12.0).color(DIM));
+            ui.label(RichText::new(i18n::tr(l, "The drive mounts again with the new mode by itself when no copy is running.")).size(12.0).color(DIM));
             if modo == "direto" && !crate::fuse_fs::available() {
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(
-                        "WinFsp is not installed. RustDrive needs WinFsp to mount a real local disk; it will not fall back to a network drive.",
-                    )
+                    RichText::new(i18n::tr(l, "WinFsp is not installed. RustDrive needs WinFsp to mount a real local disk; it will not fall back to a network drive."))
                     .size(12.5)
                     .color(AMBER),
                 );
                 ui.horizontal(|ui| {
-                    if secondary(ui, "Install WinFsp").clicked() {
+                    if secondary(ui, i18n::tr(l, "Install WinFsp")).clicked() {
                         if drive::install_winfsp() {
                             self.shared.log("Started the WinFsp installer (administrator prompt). Quit RustDrive after it finishes, then start RustDrive again and mount.");
-                            self.info("WinFsp installer started. Accept the administrator prompt, finish the installation, then restart RustDrive.");
+                            self.info(i18n::tr(l, "WinFsp installer started. Accept the administrator prompt, finish the installation, then restart RustDrive."));
                         } else {
-                            self.warn("WinFsp installer not found next to RustDrive. Install WinFsp from winfsp.dev, then restart RustDrive.");
+                            self.warn(i18n::tr(l, "WinFsp installer not found next to RustDrive. Install WinFsp from winfsp.dev, then restart RustDrive."));
                         }
                     }
                 });
@@ -1913,16 +1954,17 @@ impl App {
             if pn > 0 {
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(format!(
-                        "Cache folder: {pn} file(s) ({} MB) not in Telegram yet.",
-                        pb / (1024 * 1024)
+                    RichText::new(i18n::fmt(
+                        l,
+                        "Cache folder: {0} file(s) ({1} MB) not in Telegram yet.",
+                        &[&pn.to_string(), &(pb / (1024 * 1024)).to_string()],
                     ))
                     .size(12.5)
                     .color(AMBER),
                 );
-                ui.label(RichText::new("To send them, choose \"With disk cache\" and mount again. In direct mode they stay in the cache folder.").size(12.0).color(MUTED));
+                ui.label(RichText::new(i18n::tr(l, "To send them, choose \"With disk cache\" and mount again. In direct mode they stay in the cache folder.")).size(12.0).color(MUTED));
                 ui.add_space(4.0);
-                if secondary(ui, "Remove cached files").clicked() {
+                if secondary(ui, i18n::tr(l, "Remove cached files")).clicked() {
                     self.confirm = Some(Confirm::DiscardCache);
                 }
             }
@@ -1931,18 +1973,19 @@ impl App {
         card(ui, |ui| {
             card_header(
                 ui,
-                "Download cache",
-                "Recently opened files are kept on this PC; the oldest are deleted when the limit is reached",
+                i18n::tr(l, "Download cache"),
+                i18n::tr(l, "Recently opened files are kept on this PC; the oldest are deleted when the limit is reached"),
             );
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Limit").strong().color(TEXT));
+                ui.label(RichText::new(i18n::tr(l, "Limit")).strong().color(TEXT));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if secondary_enabled(ui, cache < 100.0, "+").clicked() {
                         cache = (cache + 1.0).min(100.0);
                         self.shared.set_cache_size(cache);
                         self.shared.log(format!("Download cache limit: {}", fmt_gb(cache)));
                     }
-                    ui.label(RichText::new(fmt_gb(cache)).size(16.0).strong().color(TEXT));
+                    let cache_txt = if cache <= 0.0 { i18n::tr(l, "Off").to_string() } else { fmt_gb(cache) };
+                    ui.label(RichText::new(cache_txt).size(16.0).strong().color(TEXT));
                     if secondary_enabled(ui, cache > 0.0, "-").clicked() {
                         cache = (cache - 1.0).max(0.0);
                         self.shared.set_cache_size(cache);
@@ -1950,36 +1993,37 @@ impl App {
                     }
                 });
             });
-            ui.label(RichText::new("0 GB turns the limit off (unlimited cache)").size(12.0).color(MUTED));
-            ui.label(RichText::new(format!("Currently used: {}", fmt_bytes(self.cache_used))).size(12.0).color(DIM));
+            ui.label(RichText::new(i18n::tr(l, "0 GB turns the limit off (unlimited cache)")).size(12.0).color(MUTED));
+            ui.label(RichText::new(i18n::fmt(l, "Currently used: {0}", &[&fmt_bytes(self.cache_used)])).size(12.0).color(DIM));
         });
         ui.add_space(10.0);
         card(ui, |ui| {
-            card_header(ui, "Data & backup", "Index, logs and the Telegram index backup");
+            card_header(ui, i18n::tr(l, "Data & backup"), i18n::tr(l, "Index, logs and the Telegram index backup"));
             ui.label(RichText::new(self.shared.dir.display().to_string()).monospace().size(12.0).color(ACCENT_HI));
             ui.label(RichText::new("config.json · index.json · session.dat · key.dat · logs").size(11.5).color(DIM));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if secondary(ui, "Back up index now").clicked() {
+                if secondary(ui, i18n::tr(l, "Back up index now")).clicked() {
                     let _ = self.shared.cmd_tx.send(Command::BackupNow);
                     self.shared.log("Index backup requested.");
-                    self.info("Index backup requested.");
+                    self.info(i18n::tr(l, "Index backup requested."));
                 }
-                if secondary(ui, "Open data folder").clicked() {
+                if secondary(ui, i18n::tr(l, "Open data folder")).clicked() {
                     drive::open_path(&self.shared.dir.display().to_string());
                 }
             });
             let last = self.shared.cfg.lock().unwrap().last_backup_msg_id;
             let note = match last {
-                Some(id) => format!("Last backup message: #{id} · the index is also pinned in the Telegram channel"),
-                None => "The index is automatically backed up to the channel after changes".to_string(),
+                Some(id) => i18n::fmt(l, "Last backup message: #{0} · the index is also pinned in the Telegram channel", &[&id.to_string()]),
+                None => i18n::tr(l, "The index is automatically backed up to the channel after changes").to_string(),
             };
             ui.label(RichText::new(note).size(11.5).color(DIM));
         });
     }
 
     fn page_activity(&mut self, ui: &mut egui::Ui) {
-        heading(ui, "Activity", "Live log of what the drive is doing");
+        let l = self.lang();
+        heading(ui, i18n::tr(l, "Activity"), i18n::tr(l, "Live log of what the drive is doing"));
         let logs: Vec<String> = self.shared.logs.lock().ok().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let height = (ui.available_height() - 46.0).max(200.0);
         egui::Frame::new()
@@ -1995,7 +2039,7 @@ impl App {
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
                         if logs.is_empty() {
-                            ui.label(RichText::new("Nothing logged yet.").color(DIM));
+                            ui.label(RichText::new(i18n::tr(l, "Nothing logged yet.")).color(DIM));
                         }
                         for l in &logs {
                             let (col, rest) = match l.find(']') {
@@ -2016,10 +2060,10 @@ impl App {
             });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if secondary_enabled(ui, !logs.is_empty(), "Clear log").clicked() {
+            if secondary_enabled(ui, !logs.is_empty(), i18n::tr(l, "Clear log")).clicked() {
                 self.shared.logs.lock().unwrap().clear();
             }
-            ui.label(RichText::new(format!("{} entries · logs/activity.log", logs.len())).size(11.5).color(DIM));
+            ui.label(RichText::new(i18n::fmt(l, "{0} entries · logs/activity.log", &[&logs.len().to_string()])).size(11.5).color(DIM));
         });
     }
 }

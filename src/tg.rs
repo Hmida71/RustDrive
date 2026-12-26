@@ -2052,9 +2052,9 @@ impl Worker {
                     u.waiting_password = true;
                     u.error.clear();
                     u.status = if hint.is_empty() {
-                        "QR accepted! Enter your Telegram 2FA password.".into()
+                        self.shared.t("QR accepted! Enter your Telegram 2FA password.").into()
                     } else {
-                        format!("QR accepted! Enter your Telegram 2FA password (hint: {hint})")
+                        self.shared.tf("QR accepted! Enter your Telegram 2FA password (hint: {0})", &[&hint])
                     };
                 }
                 self.shared.log("Two-step verification password required (QR login).");
@@ -2236,7 +2236,7 @@ impl Worker {
                 return;
             }
         };
-        self.shared.set_status(format!("Sending login code to {phone}..."));
+        self.shared.set_status(self.shared.tf("Sending login code to {0}...", &[&phone]));
         self.shared.log(format!("Requesting login code for {phone}..."));
         let (client, _, api_hash) = match self.ensure_client_for_login().await {
             Ok(v) => v,
@@ -2265,7 +2265,7 @@ impl Worker {
                     u.waiting_password = false;
                     u.qr_active = false;
                 }
-                self.shared.set_status(format!("Login code sent to {phone}. Enter the code Telegram sent you."));
+                self.shared.set_status(self.shared.tf("Login code sent to {0}. Enter the code Telegram sent you.", &[&phone]));
                 self.shared.log(format!("Login code requested for {phone}."));
             }
             Err(e) => {
@@ -2314,9 +2314,9 @@ impl Worker {
                     u.waiting_password = true;
                     u.waiting_code = true;
                     u.status = if hint.is_empty() {
-                        "QR accepted! Enter your Telegram 2FA password.".into()
+                        self.shared.t("QR accepted! Enter your Telegram 2FA password.").into()
                     } else {
-                        format!("QR accepted! Enter your Telegram 2FA password (hint: {hint})")
+                        self.shared.tf("QR accepted! Enter your Telegram 2FA password (hint: {0})", &[&hint])
                     };
                 }
                 self.shared.log("Two-step verification password required.");
@@ -2538,7 +2538,7 @@ impl Worker {
         }
         let selected = rows.iter().filter(|r| r.on).count();
         *self.shared.chats.lock().unwrap() = rows;
-        self.shared.ui.lock().unwrap().sync_status = format!("Selection saved: {selected} chat(s) selected.");
+        self.shared.ui.lock().unwrap().sync_status = self.shared.tf("Selection saved: {0} chat(s) selected.", &[&selected.to_string()]);
         self.shared.log(format!("Sync selection saved ({selected} chat(s))."));
         self.shared.touch_index();
     }
@@ -3233,7 +3233,7 @@ async fn list_chats_ctx(ctx: &TransferCtx, client: &Client) {
     {
         let mut u = ctx.shared.ui.lock().unwrap();
         u.chats_loaded = true;
-        u.sync_status = format!("{n} chat(s) loaded.");
+        u.sync_status = ctx.shared.tf("{0} chat(s) loaded.", &[&n.to_string()]);
     }
     ctx.shared.log(format!("Loaded {n} chat(s) for sync."));
 }
@@ -3334,7 +3334,7 @@ async fn import_chats_ctx(ctx: &TransferCtx, client: &Client) -> usize {
                 novos += 1;
                 total += 1;
                 if novos % 10 == 0 {
-                    ctx.shared.ui.lock().unwrap().sync_status = format!("Syncing: {title} -> {novos} new file(s)...");
+                    ctx.shared.ui.lock().unwrap().sync_status = ctx.shared.tf("Syncing: {0} -> {1} new file(s)...", &[&title, &novos.to_string()]);
                 }
             }
         }

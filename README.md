@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#-download"><img src="https://img.shields.io/badge/version-0.3.0-success?style=flat-square" alt="Version 0.3.0"></a>
+  <a href="#-download"><img src="https://img.shields.io/badge/version-0.4.0-success?style=flat-square" alt="Version 0.4.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square" alt="License Apache 2.0"></a>
   <a href="#-download"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078D6?style=flat-square&logo=windows" alt="Windows 10 and 11 x64"></a>
   <img src="https://img.shields.io/badge/built%20with-Rust-orange?style=flat-square&logo=rust" alt="Built with Rust">
@@ -69,6 +69,7 @@ Both modes show up in Windows as a real local disk, not a network location.
 - **Protected local state** — the Telegram session and API credentials are stored with Windows DPAPI (bound to your user account), and the loopback WebDAV server requires a random per-run token.
 - **Never a surprise network drive** — WinFsp is installed by setup and required for both modes; if it is missing, RustDrive shows an Install WinFsp button instead of falling back to `DavWWWRoot`.
 - **Verified downloads** — every release includes `SHA256SUMS.txt`; see [SECURITY.md](SECURITY.md) for the threat model.
+- **Seven interface languages** — English, French, Arabic, Spanish, Chinese, Korean and Japanese. Pick one in **Settings → Language**; the choice applies immediately and is saved in `config.json`.
 
 ---
 
@@ -76,15 +77,15 @@ Both modes show up in Windows as a real local disk, not a network location.
 
 > **Windows 10 / 11 · 64-bit**
 
-**Latest release:** [**RustDrive v0.3.0 on GitHub Releases**](https://github.com/RustDriveApp/RustDrive/releases/latest)
+**Latest release:** [**RustDrive v0.4.0 on GitHub Releases**](https://github.com/RustDriveApp/RustDrive/releases/latest)
 
 | | Installer (recommended) | Portable |
 |---|---|---|
-| **File** | [`RustDrive-Setup.exe`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.3.0/RustDrive-Setup.exe) | [`RustDrive-Portable.zip`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.3.0/RustDrive-Portable.zip) |
-| **Size** | 25.5 MB | 32.9 MB |
+| **File** | [`RustDrive-Setup.exe`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.4.0/RustDrive-Setup.exe) | [`RustDrive-Portable.zip`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.4.0/RustDrive-Portable.zip) |
+| **Size** | 25.5 MB | 33.0 MB |
 | **What it does** | Installs RustDrive for all users, adds a Start menu entry and tray icon. Bundles WinFsp and rclone. | Unzip and run `RustDrive.exe`. Settings, index and cache stay in the folder next to it. |
 
-Windows asks for administrator permission once, to install the WinFsp disk driver that gives RustDrive a real local disk. Downloads can be verified against [`SHA256SUMS.txt`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.3.0/SHA256SUMS.txt). Copies of the latest build are also in [`site/download/`](site/download/) and [`dist/RustDrive-Setup.exe`](dist/RustDrive-Setup.exe).
+Windows asks for administrator permission once, to install the WinFsp disk driver that gives RustDrive a real local disk. Downloads can be verified against [`SHA256SUMS.txt`](https://github.com/RustDriveApp/RustDrive/releases/download/v0.4.0/SHA256SUMS.txt). Copies of the latest build are also in [`site/download/`](site/download/) and [`dist/RustDrive-Setup.exe`](dist/RustDrive-Setup.exe).
 
 ---
 
@@ -95,6 +96,10 @@ Windows asks for administrator permission once, to install the WinFsp disk drive
 3. **Mount your drive** — press **Mount drive**, open `W:\` in Explorer and start copying.
 
 That's it. RustDrive creates its channel on first use and keeps the index backed up there.
+
+### Languages
+
+The interface is available in **English** (default), **Français**, **العربية**, **Español**, **中文**, **한국어** and **日本語**. Open **Settings → Language** to switch; the window, notices, status messages and tray menu update right away. The setting is stored as `"language": "en"` (or `fr`, `ar`, `es`, `zh`, `ko`, `ja`) in `config.json`. Arabic text is right-to-left at the text level; full right-to-left layout mirroring is not implemented yet.
 
 ---
 

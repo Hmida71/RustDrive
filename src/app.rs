@@ -1,6 +1,7 @@
 //! Shared application state between the GUI, the WebDAV server and the Telegram worker.
 use crate::config::{self, Config};
 use crate::crypto::{self, Key};
+use crate::i18n::{self, Lang};
 use crate::index::{ChatRef, IndexStore, Part};
 use serde_json::json;
 use std::collections::VecDeque;
@@ -195,6 +196,20 @@ impl Shared {
         if let Ok(mut u) = self.ui.lock() {
             u.status = msg.into();
         }
+    }
+    pub fn lang(&self) -> Lang {
+        match self.cfg.lock() {
+            Ok(c) => Lang::from_code(&c.language),
+            Err(_) => Lang::En,
+        }
+    }
+    /// Translate a static UI key into the current interface language.
+    pub fn t(&self, key: &'static str) -> &'static str {
+        i18n::tr(self.lang(), key)
+    }
+    /// Translate a template and fill its `{0}`, `{1}`, ... placeholders.
+    pub fn tf(&self, key: &'static str, args: &[&str]) -> String {
+        i18n::fmt(self.lang(), key, args)
     }
     pub fn save_cfg(&self) {
         let cfg = self.cfg.lock().unwrap().clone();
